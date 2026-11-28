@@ -175,14 +175,7 @@ def main() -> int:
     write_gzip_json(home_path, home)
     write_gzip_json(recent_path, recent)
     (data_dir / "recent-head.json").write_text(
-        json.dumps({
-            "stats": recent.get("stats") or {}, "current_contest": contest,
-            "recent_pages": (recent.get("recent_pages") or [])[:120],
-            "recent_edits": (recent.get("recent_edits") or [])[:120],
-            "recent_posts": (recent.get("recent_posts") or [])[:120],
-            "recent_updates": (recent.get("recent_updates") or [])[:120],
-            "partial": True, "full": "recent-index.json.gz",
-        }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+        json.dumps(build.build_recent_head(recent), ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
     (data_dir / "contest-live.json").write_text(
         json.dumps({"current_contest": contest}, ensure_ascii=False, separators=(",", ":")),

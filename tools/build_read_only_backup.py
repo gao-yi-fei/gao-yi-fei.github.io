@@ -15,11 +15,12 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from bs4 import BeautifulSoup, NavigableString
 
@@ -58,6 +59,15 @@ def article_key(page_name: str) -> str:
 
 def article_href(page_name: str) -> str:
     return f"/wiki/{article_key(page_name)}.html"
+
+def write_reader_index(directory: Path, filenames: Iterable[str]) -> None:
+    articles = {
+        unquote(filename[:-5].replace("~", "%")): filename
+        for filename in sorted(filenames) if filename.endswith(".html")
+    }
+    (directory / "articles.json").write_text(
+        json.dumps(articles, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 def page_name_from_link(target: str) -> str | None:
     target = target.strip()
@@ -489,14 +499,32 @@ def render_article(page: dict[str, Any], source: str, pages: dict[str, Any], gen
     return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)} | SCP基金会 Minecraft 分部只读备份</title><link rel="stylesheet" href="/assets/read-only.css"></head><body><header class="site-header"><a class="brand" href="/">SCP基金会 Minecraft 分部</a><span>只读备份</span><nav><a href="/pages.html?page={html.escape(name, quote=True)}">索引详情</a><a href="/pages.html">页面索引</a><a href="/forum.html">讨论区</a></nav></header><main class="reader-shell"><article class="reader-article"><header class="article-header"><p class="eyebrow">{kind_label(page.get('page_kind', 'other'))} {deleted}</p><h1>{html.escape(title)}</h1><p class="page-name">{html.escape(name)}</p><dl class="article-meta"><div><dt>创建者</dt><dd>{html.escape(page_author(page))}</dd></div><div><dt>评分</dt><dd class="rating">{page.get('rating_text') or 'n/a'} <small>+{voters.get('up', 0)} / -{voters.get('down', 0)}</small></dd></div><div><dt>发布时间</dt><dd>{html.escape(page.get('created_at_beijing') or 'n/a')}</dd></div><div><dt>最近编辑</dt><dd>{html.escape(page.get('last_edited_at_beijing') or 'n/a')}</dd></div></dl><div class="tags">{tags}</div></header>{warning}<section class="article-body">{body or '<p class="muted">该页未保存可渲染的源码。</p>'}</section><details class="source"><summary>查看原始 Wikidot 源码</summary><pre>{html.escape(source)}</pre></details></article></main><footer>只读快照：{html.escape(generated)} · created by piglin · 内容版权仍归原作者与 SCP 基金会 Minecraft 分部。</footer></body></html>'''
 
 def main() -> int:
-    parser = argparse.ArgumentParser(); parser.add_argument("--clean", action="store_true"); parser.add_argument("--only", action="append", default=[]); args = parser.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--missing", action="store_true", help="Publish snapshots only for indexed pages without an existing article")
+    args = parser.parse_args()
+    if args.missing and (args.clean or args.only):
+        parser.error("--missing cannot be combined with --clean or --only")
+    with gzip.open(DATA / "search-index.json.gz", "rt", encoding="utf-8") as handle:
+        index = json.load(handle)
+    wanted = set(args.only)
+    if args.missing:
+        WIKI.mkdir(parents=True, exist_ok=True)
+        wanted = {row["page_name"] for row in index["pages"] if not (WIKI / f"{article_key(row['page_name'])}.html").is_file()}
+        if not wanted:
+            write_reader_index(WIKI, (path.name for path in WIKI.glob("*.html")))
+            print("All indexed pages already have reader snapshots.")
+            return 0
     pages, sources = read_shards(DATA / "details", "pages"), read_shards(DATA / "sources", "sources")
-    stats = json.load(gzip.open(DATA / "search-index.json.gz", "rt", encoding="utf-8")).get("stats", {})
+    stats = index.get("stats", {})
     generated = stats.get("generated_at_beijing") or datetime.now(timezone.utc).strftime("%Y/%m/%d %H:%M:%S")
     if args.clean and WIKI.exists(): shutil.rmtree(WIKI)
     WIKI.mkdir(parents=True, exist_ok=True)
     total_notices, missing_sources = Counter[str](), []
-    selected = {name: page for name, page in pages.items() if not args.only or name in args.only}
+    selected = {name: page for name, page in pages.items() if not wanted or name in wanted}
+    if args.missing and wanted.difference(selected):
+        raise ValueError("Published index references missing page details")
     records: list[dict[str, Any]] = []
     for name, page in selected.items():
         source = sources.get(name)
@@ -509,6 +537,10 @@ def main() -> int:
         total_notices.update(notices)
         rendered = render_article(page, source, pages, generated, body, notices)
         (WIKI / f"{article_key(name)}.html").write_text(rendered, encoding="utf-8")
+    write_reader_index(WIKI, (path.name for path in WIKI.glob("*.html")))
+    if args.missing:
+        print(f"Published {len(selected)} new reader snapshots.")
+        return 0
     manifest = {"generated_at_beijing": generated, "page_count": len(pages), "source_count": len(sources), "missing_full_sources": missing_sources, "parser_notices": dict(sorted(total_notices.items())), "format": "wikijump-ftml-read-only-v2"}
     (DATA / "read-only-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, ensure_ascii=False)); return 0

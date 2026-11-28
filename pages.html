@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SCPPER-MC · 页面索引</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/scpper.css">
+  <link rel="stylesheet" href="/assets/scpper.css?rev=9">
 </head>
 <body>
   <header>
@@ -17,7 +17,7 @@
   <main>
     <ul class="stats" id="stats"></ul>
     <div class="toolbar">
-      <input id="query" type="search" placeholder="输入关键词；标签模式支持 +原创 -翻译">
+      <input id="query" type="search" aria-label="搜索页面" placeholder="输入关键词；标签模式支持 +原创 -翻译">
       <select id="searchMode" aria-label="搜索方式">
         <option value="title">标题搜索</option>
         <option value="fuzzy">模糊搜索</option>
@@ -25,14 +25,14 @@
         <option value="author">作者搜索</option>
         <option value="all">全文搜索</option>
       </select>
-      <select id="sort">
+      <select id="sort" aria-label="页面排序">
         <option value="rating">评分从高到低</option>
         <option value="created">发布时间</option>
         <option value="updated">最近编辑</option>
         <option value="comments">评论数从高到低</option>
         <option value="name">页面名</option>
       </select>
-      <select id="filter">
+      <select id="filter" aria-label="页面筛选">
         <option value="all">全部页面</option>
         <option value="rated">有评分</option>
         <option value="voters">有评分者</option>
@@ -54,19 +54,21 @@
         <label class="kind-option other"><input type="checkbox" value="other" checked><span>其他</span></label>
       </fieldset>
     </div>
+    <div id="indexStatus" class="load-status" role="status"></div>
+    <div id="searchStatus" class="load-status" role="status"></div>
     <div class="layout">
       <div class="list" id="list"><div class="empty">加载中...</div></div>
       <aside class="detail" id="detail"><section><h2>选择一个页面</h2><p class="small">详情会从对应分片读取。</p></section></aside>
     </div>
   </main>
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?rev=9"></script>
   <script>
     const C = window.SCPPER;
     const state = {
       pages: [], pageMap: new Map(), stats: null, selectedName: null,
       listPage: 1, commentsPage: 1, detailCache: new Map(), detailErrors: new Map(),
-      detailShardLoads: new Map(), sourceCache: new Map(), sourceErrors: new Map(),
-      sourceShardLoads: new Map(), loadingSourceName: null
+      sourceCache: new Map(), sourceErrors: new Map(), loadingSources: new Set(), readers: {},
+      searchShards: [], fulltextMatches: new Set()
     };
     const $ = (id) => document.getElementById(id);
     const typeTagLabels = new Set(["原创", "翻译", "段落"]);
@@ -103,22 +105,70 @@
         return body ? { sign, body } : null;
       }).filter(Boolean);
     }
-    function matchesTagQuery(page, query) {
+    function matchesTagQuery(page, tokens) {
       const tags = (page.tags || []).map((tag) => C.normalize(tag));
-      const tokens = parseTagQuery(query);
       if (!tokens.length) return true;
       return tokens.every(({ sign, body }) => {
         const matched = tags.some((tag) => tag === body || tag.includes(body));
         return sign === "-" ? !matched : matched;
       });
     }
-    function matchesPageQuery(page, query, mode) {
+    function matchesPageQuery(page, query, mode, tokens) {
       if (!query) return true;
-      if (mode === "title") return C.normalize(`${page.title || ""} ${page.page_name || ""}`).includes(C.normalize(query));
+      if (mode === "title") return C.normalize(`${page.title || ""} ${page.page_name || ""}`).includes(query);
       if (mode === "fuzzy") return fuzzyMatch(`${page.title || ""} ${page.page_name || ""} ${page.history_author_name || ""} ${(page.tags || []).join(" ")}`, query);
-      if (mode === "tag") return matchesTagQuery(page, query);
-      if (mode === "author") return C.normalize(page.history_author_name || "").includes(C.normalize(query));
-      return C.normalize(page.search_text || "").includes(C.normalize(query));
+      if (mode === "tag") return matchesTagQuery(page, tokens);
+      if (mode === "author") return C.normalize(page.history_author_name || "").includes(query);
+      return (page.search_text || "").includes(query) || state.fulltextMatches.has(page.page_name);
+    }
+    let searchWorker, searchTimer, lastSearch = "";
+    function searchBody(retry = false) {
+      const query = $("searchMode").value === "all" ? C.normalize($("query").value) : "";
+      const key = query ? JSON.stringify([query, state.searchShards]) : "";
+      if (!retry && key === lastSearch) return;
+      lastSearch = key;
+      clearTimeout(searchTimer);
+      state.fulltextMatches.clear();
+      const status = $("searchStatus");
+      status.textContent = query ? "正在搜索源码正文…" : "";
+      if (!query) {
+        searchWorker?.postMessage({ query: "", shards: [] });
+        return;
+      }
+      function retryMessage(message) {
+        status.textContent = message + " ";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "重试";
+        button.onclick = () => searchBody(true);
+        status.append(button);
+      }
+      searchTimer = setTimeout(() => {
+        try {
+          searchWorker ??= new Worker(C.dataUrl("/assets/fulltext-worker.js"));
+          searchWorker.onmessage = ({ data }) => {
+            if (data.query !== query || key !== lastSearch) return;
+            if (!data.done) {
+              status.textContent = `正在搜索源码正文（${data.loaded}/${data.total}）…`;
+              return;
+            }
+            state.fulltextMatches = new Set(data.matches);
+            if (data.failed) retryMessage(`有 ${data.failed} 个源码分片未载入，当前显示部分结果。`);
+            else status.replaceChildren();
+            const params = new URLSearchParams(location.search);
+            if (params.has("page")) state.selectedName = params.get("page");
+            refresh({ reveal: params.has("page") && !params.has("p") });
+          };
+          searchWorker.onerror = () => {
+            searchWorker.terminate();
+            searchWorker = null;
+            if (key === lastSearch) retryMessage("正文搜索未完成，当前显示索引匹配。");
+          };
+          searchWorker.postMessage({ query, shards: state.searchShards, retry });
+        } catch (_) {
+          retryMessage("无法启动正文搜索，当前显示索引匹配。");
+        }
+      }, 180);
     }
     function voteCounts(page) {
       const voters = page.voters || {};
@@ -131,7 +181,7 @@
     function backupHref() {
       const dir = state.stats?.backup_dir || "";
       const leaf = dir.split(/[\\/]/).filter(Boolean).pop();
-      return leaf ? `/downloads/${leaf}.zip` : "/downloads/";
+      return `/downloads/${encodeURIComponent(leaf || "scp-wiki-mc-source-live")}.zip`;
     }
     function renderStats() {
       const s = state.stats || {}, k = s.page_kind_counts || {};
@@ -142,7 +192,8 @@
       ].map(([label, value]) => `<li><span>${label}</span>${typeof value === "number" ? C.fmt.format(value) : C.escapeHtml(value)}</li>`).join("");
     }
     function filteredPages() {
-      const q = $("query").value.trim(), mode = $("searchMode").value, filter = $("filter").value, sort = $("sort").value, kinds = selectedKinds();
+      const q = C.normalize($("query").value), mode = $("searchMode").value, filter = $("filter").value, sort = $("sort").value, kinds = selectedKinds();
+      const tokens = mode === "tag" ? parseTagQuery(q) : [];
       const rows = state.pages.filter((page) => {
         if (!kinds.has(page.page_kind || "other")) return false;
         if (filter === "rated" && page.rating == null) return false;
@@ -151,7 +202,7 @@
         if (filter === "discussion" && !page.discussion) return false;
         if (filter === "source" && !page.source_file) return false;
         if (filter === "archived" && !page.archived_deleted) return false;
-        return matchesPageQuery(page, q, mode);
+        return matchesPageQuery(page, q, mode, tokens);
       });
       rows.sort((a, b) => {
         if (sort === "comments") return (((b.discussion || {}).comments_count) || 0) - (((a.discussion || {}).comments_count) || 0);
@@ -184,10 +235,13 @@
       }).join("");
       $("list").innerHTML = C.pager("list", rows.length, state.listPage, sliced.size) + body + C.pager("list-bottom", rows.length, state.listPage, sliced.size);
     }
-    function refresh({ resetPage = false } = {}) {
+    function refresh({ resetPage = false, reveal = false } = {}) {
       if (resetPage) { state.listPage = 1; state.commentsPage = 1; }
+      searchBody();
       const rows = filteredPages();
-      if (rows.length && !rows.some((page) => page.page_name === state.selectedName)) {
+      const index = rows.findIndex((page) => page.page_name === state.selectedName);
+      if (reveal && index >= 0) state.listPage = Math.floor(index / pageSize()) + 1;
+      if (rows.length && index < 0) {
         state.selectedName = rows[0].page_name;
         state.commentsPage = 1;
       }
@@ -195,56 +249,32 @@
       renderSelected();
       ensureDetailLoaded();
     }
-    function applyPayload(payload, preferredName = "") {
-      state.pages = payload.pages || [];
-      state.stats = payload.stats || {};
-      state.pageMap = new Map();
-      state.pages.forEach((page) => state.pageMap.set(page.page_name, page));
-      if (preferredName && state.pageMap.has(preferredName)) state.selectedName = preferredName;
-      else if (!state.selectedName || !state.pageMap.has(state.selectedName)) state.selectedName = state.pages[0]?.page_name || null;
-      renderStats();
-      refresh();
-    }
-    function loadFullIndex(preferredName = "") {
-      C.idle(async () => {
-        try {
-          const full = await C.loadJson("data/search-index.json.gz");
-          applyPayload(full, preferredName || state.selectedName);
-        } catch (err) {
-          console.warn("full page index failed", err);
-        }
-      });
-    }
-    async function loadDetailShard(shard) {
-      if (state.detailShardLoads.has(shard)) return state.detailShardLoads.get(shard);
-      const load = C.loadJson(`data/details/${shard}.json.gz`).then((payload) => {
-        Object.entries(payload.pages || {}).forEach(([name, page]) => state.detailCache.set(name, page));
-      });
-      state.detailShardLoads.set(shard, load);
-      return load;
-    }
     async function ensureDetailLoaded(name = state.selectedName) {
       if (!name || state.detailCache.has(name) || state.detailErrors.has(name)) return;
       const entry = state.pageMap.get(name);
       if (!entry) return;
-      try { await loadDetailShard(entry.detail_shard); }
+      try {
+        const payload = await C.loadJson(`data/details/${entry.detail_shard}.json.gz`);
+        Object.entries(payload.pages || {}).forEach(([key, page]) => state.detailCache.set(key, page));
+        if (!state.detailCache.has(name)) throw new Error("分片中没有此页面");
+      }
       catch (err) { state.detailErrors.set(name, err.message); }
-      renderSelected();
+      if (state.selectedName === name) renderSelected();
     }
     async function loadSource(name) {
       const entry = state.pageMap.get(name);
-      if (!entry) return;
+      if (!entry || state.loadingSources.has(name)) return;
       const shard = entry.source_shard || entry.detail_shard;
-      if (!state.sourceShardLoads.has(shard)) {
-        state.sourceShardLoads.set(shard, C.loadJson(`data/sources/${shard}.json.gz`).then((payload) => {
-          Object.entries(payload.sources || {}).forEach(([pageName, source]) => state.sourceCache.set(pageName, source));
-        }));
-      }
-      state.loadingSourceName = name;
+      state.loadingSources.add(name);
+      state.sourceErrors.delete(name);
       renderSelected();
-      try { await state.sourceShardLoads.get(shard); }
+      try {
+        const payload = await C.loadJson(`data/sources/${shard}.json.gz`);
+        Object.entries(payload.sources || {}).forEach(([key, source]) => state.sourceCache.set(key, source));
+        if (!state.sourceCache.has(name)) throw new Error("分片中没有此页源码");
+      }
       catch (err) { state.sourceErrors.set(name, err.message); }
-      finally { state.loadingSourceName = null; renderSelected(); }
+      finally { state.loadingSources.delete(name); if (state.selectedName === name) renderSelected(); }
     }
     function renderPagedComments(comments) {
       if (!comments.length) return `<p class="small">没有公开评论，或该页无页面讨论帖。</p>`;
@@ -276,20 +306,27 @@
       const detail = state.detailCache.get(name), error = state.detailErrors.get(name), page = detail || entry;
       const voters = detail?.voters?.users || [], comments = detail?.comments_preview?.posts || [], source = state.sourceCache.get(name), sourceError = state.sourceErrors.get(name);
       const historyAuthor = detail?.history_author?.author, groups = voterGroups(page, voters);
+      const links = [];
+      if (Object.hasOwn(state.readers, name)) links.push(`<a href="/wiki/${encodeURIComponent(state.readers[name])}">阅读站内快照</a>`);
+      if (page.url_reused) links.push('<span class="small">原 URL 已被新页面复用</span>');
+      else if (page.url) links.push(`<a href="${C.escapeHtml(page.url)}" target="_blank" rel="noreferrer">原页面</a>`);
+      if (entry.discussion?.thread_id) links.push(`<a href="${C.escapeHtml(C.forumHref(null, entry.discussion.thread_id))}">站内讨论</a>`);
+      if (entry.discussion?.url) links.push(`<a href="${C.escapeHtml(entry.discussion.url)}" target="_blank" rel="noreferrer">原讨论帖</a>`);
+      links.push(`<a href="${C.escapeHtml(backupHref())}">完整备份 zip</a>`);
       $("detail").innerHTML = `
         <section><h2>${C.escapeHtml(page.title || displayPageName(page))}</h2><div class="small">${C.escapeHtml(displayPageName(page))} · ${C.kindBadge(page.page_kind)}${page.archived_deleted ? " · 已删除存档" : ""}${page.moved ? " · 已移动" : ""} · 评分 ${C.ratingLabel(page.rating)} · ${voteSummary(page)}</div>
           ${page.moved_to ? `<p class="small">已移动至：<a href="${C.escapeHtml(page.moved_to)}" target="_blank" rel="noreferrer">${C.escapeHtml(page.moved_to)}</a></p>` : ""}
-          <div class="actions">${page.url_reused ? `<span class="small">原 URL 已被新页面复用</span>` : `<a href="${C.escapeHtml(page.url)}" target="_blank" rel="noreferrer">原页面</a>`}${entry.discussion?.url ? `<a href="${C.escapeHtml(entry.discussion.url)}" target="_blank" rel="noreferrer">讨论帖</a>` : ""}<a href="${C.escapeHtml(backupHref())}">完整备份 zip</a></div></section>
-        ${error ? `<section><h3>详情载入失败</h3><p class="small">${C.escapeHtml(error)}</p></section>` : ""}
+          <div class="actions">${links.join("")}</div></section>
+        ${error ? `<section><h3>详情载入失败</h3><p class="small">${C.escapeHtml(error)}</p><button type="button" id="retryDetail">重试详情</button></section>` : ""}
         <section><h3>元数据</h3><p class="small">Page ID: ${C.escapeHtml(page.page_id || "n/a")}<br>发布：${C.escapeHtml(C.formatBeijing(page.created_at, page.created_at_beijing) || "n/a")}<br>最近编辑：${C.escapeHtml(C.formatBeijing(page.last_edited_at, page.last_edited_at_beijing) || "n/a")}<br>创建者：${historyAuthor ? formatUser(historyAuthor) : C.escapeHtml(page.history_author?.status || page.history_author_name || "unknown")}</p><div class="small">页面类型</div><div class="kind-line">${C.kindBadge(page.page_kind)}</div><div class="small" style="margin-top:10px">标签</div>${renderTagList(page)}</section>
         <section><h3>评分者</h3><div class="grid-2">${renderVoteBox(`+ 用户 ${page.voters?.up ?? groups.upUsers.length + groups.upDeleted}`, "+", groups.upUsers, groups.upDeleted, "good")}${renderVoteBox(`- 用户 ${page.voters?.down ?? groups.downUsers.length + groups.downDeleted}`, "-", groups.downUsers, groups.downDeleted, "bad")}</div></section>
-        <section><h3>评论区</h3>${renderPagedComments(comments)}</section>
-        <section><h3>Wikidot 源代码</h3>${sourceError ? `<p class="small">${C.escapeHtml(sourceError)}</p>` : ""}${source == null ? `<p class="small">${state.loadingSourceName === name ? "正在载入完整源码..." : "完整源码尚未载入。"}</p><button type="button" id="loadSource">载入完整源码</button><pre>${C.escapeHtml(page.source_excerpt || "")}</pre>` : `<pre>${C.escapeHtml(source)}</pre>`}</section>`;
+        <section><h3>评论区</h3>${detail ? renderPagedComments(comments) : `<p class="small">${error ? "评论随详情载入。" : "正在载入评论…"}</p>`}</section>
+        <section><h3>Wikidot 源代码</h3>${sourceError ? `<p class="small">源码载入失败：${C.escapeHtml(sourceError)}</p>` : ""}${source == null ? `<button type="button" id="loadSource" ${state.loadingSources.has(name) ? "disabled" : ""}>${state.loadingSources.has(name) ? "正在载入…" : sourceError ? "重试源码" : "载入完整源码"}</button><pre>${C.escapeHtml(page.source_excerpt || "")}</pre>` : `<pre>${C.escapeHtml(source || "此页源码为空。")}</pre>`}</section>`;
     }
     function handlePagerClick(event) {
       const action = C.pagerAction(event);
       if (!action) return false;
-      if (action.kind === "list") { state.listPage = action.page; renderList(); }
+      if (action.kind === "list") { state.listPage = action.page; C.updateParams({ p: action.page }); renderList(); }
       else if (action.kind === "comments") { state.commentsPage = action.page; renderSelected(); }
       return true;
     }
@@ -297,7 +334,7 @@
       if (!state.pageMap.has(name)) return;
       state.selectedName = name;
       state.commentsPage = 1;
-      history.replaceState(null, "", `${location.pathname}?page=${encodeURIComponent(name)}`);
+      C.updateParams({ page: name, p: state.listPage > 1 ? state.listPage : null }, true);
       renderList();
       renderSelected();
       C.scrollMobile("detail");
@@ -307,20 +344,53 @@
       $("nav").innerHTML = C.renderNav("pages");
       C.wireRefresh();
       await C.initDataVersion();
-      const preferredName = new URLSearchParams(location.search).get("page") || "";
-      const payload = await C.loadJson("data/pages-head.json", false);
-      applyPayload(payload, preferredName);
-      if (payload.partial) loadFullIndex(preferredName);
-      for (const id of ["query", "searchMode", "sort", "filter", "pageSize"]) {
-        $(id).addEventListener(id === "query" ? "input" : "change", () => refresh({ resetPage: true }));
+      function changeFilters() {
+        C.updateParams({ page: null, p: null });
+        refresh({ resetPage: true });
       }
-      $("kindFilter").addEventListener("change", () => refresh({ resetPage: true }));
+      const restoreFilters = C.bindFilters({ q: "query", mode: "searchMode", sort: "sort", filter: "filter", size: "pageSize" }, changeFilters);
+      const boxes = [...$("kindFilter").querySelectorAll("input")];
+      function restoreView() {
+        restoreFilters();
+        const params = new URLSearchParams(location.search);
+        const kinds = params.get("kinds")?.split(",");
+        boxes.forEach((box) => { box.checked = !kinds || kinds.includes(box.value); });
+        const name = params.get("page");
+        state.selectedName = name;
+        state.listPage = C.listPageParam();
+        state.commentsPage = 1;
+        refresh({ reveal: name && !params.has("p") });
+        if (name && !state.pageMap.has(name)) {
+          state.selectedName = null;
+          renderList();
+          $("detail").innerHTML = "<section><h2>当前索引未收录此页</h2></section>";
+        } else if (name) C.scrollMobile("detail");
+      }
+      $("kindFilter").addEventListener("change", () => {
+        const kinds = [...selectedKinds()];
+        C.updateParams({ kinds: kinds.length === boxes.length ? null : kinds.join(",") || "none" });
+        changeFilters();
+      });
+      window.addEventListener("popstate", restoreView);
       $("list").addEventListener("click", (event) => { if (handlePagerClick(event)) return; const row = event.target.closest(".row"); if (row) selectPage(row.dataset.pageName); });
       $("list").addEventListener("keydown", handlePagerClick);
       $("list").addEventListener("change", handlePagerClick);
-      $("detail").addEventListener("click", (event) => { if (handlePagerClick(event)) return; if (event.target.id === "loadSource") loadSource(state.selectedName); });
+      $("detail").addEventListener("click", (event) => {
+        if (handlePagerClick(event)) return;
+        if (event.target.id === "loadSource") loadSource(state.selectedName);
+        if (event.target.id === "retryDetail") { state.detailErrors.delete(state.selectedName); ensureDetailLoaded(); }
+      });
       $("detail").addEventListener("keydown", handlePagerClick);
       $("detail").addEventListener("change", handlePagerClick);
+      C.loadJson("/wiki/articles.json", false).then((readers) => { state.readers = readers; renderSelected(); }).catch(() => {});
+      await C.loadIndex("/data/search-index.json.gz", "/data/pages-head.json", (payload) => {
+        state.pages = payload.pages || [];
+        state.stats = payload.stats || {};
+        state.pageMap = new Map(state.pages.map((page) => [page.page_name, page]));
+        state.searchShards = [...new Set(state.pages.map((page) => page.source_shard || page.detail_shard).filter(Boolean))];
+        renderStats();
+        restoreView();
+      });
     }
     init().catch((err) => { $("list").innerHTML = `<div class="empty">加载失败：${C.escapeHtml(err.message)}</div>`; });
   </script>

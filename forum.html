@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SCPPER-MC · 讨论区</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/scpper.css">
+  <link rel="stylesheet" href="/assets/scpper.css?rev=9">
 </head>
 <body>
   <header>
@@ -17,8 +17,8 @@
   <main>
     <ul class="stats" id="stats"></ul>
     <div class="toolbar three">
-      <input id="query" type="search" placeholder="选择分类后搜索讨论串、作者、帖子正文">
-      <select id="sort">
+      <input id="query" type="search" aria-label="搜索当前讨论分类" placeholder="选择分类后搜索讨论串、作者、帖子正文">
+      <select id="sort" aria-label="讨论串排序">
         <option value="latest">最近回复</option>
         <option value="started">发表时间</option>
         <option value="posts">帖子数</option>
@@ -46,12 +46,11 @@
       </aside>
     </div>
   </main>
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?rev=9"></script>
   <script>
     const C = window.SCPPER;
     const $ = (id) => document.getElementById(id);
-    const params = new URLSearchParams(location.search);
-    const state = { categories: [], threads: [], stats: {}, selectedCategory: params.get("category"), selectedId: params.get("thread"), targetPostId: params.get("post"), listPage: 1, threadCache: new Map(), threadErrors: new Map(), loadingCategory: null };
+    const state = { categories: [], threads: [], stats: {}, selectedCategory: null, selectedId: null, targetPostId: null, listPage: 1, threadCache: new Map(), threadErrors: new Map(), loadingCategory: null };
     const pageSize = () => Number($("pageSize").value) || 20;
     const categoryThreadPath = (categoryId) => `data/forum-threads/${encodeURIComponent(categoryId)}.json.gz`;
     function renderStats() {
@@ -75,13 +74,17 @@
         </button>
       `).join("") : `<div class="empty">没有分类数据</div>`;
     }
+    const searchCache = new WeakMap();
     function threadSearchText(thread) {
+      if (searchCache.has(thread)) return searchCache.get(thread);
       const posts = thread.comments_preview?.posts || [];
-      return C.normalize([
+      const text = C.normalize([
         thread.title, thread.description, thread.category_name, thread.group_name,
         thread.started_author?.name, thread.last_author?.name,
         ...posts.map((post) => `${post.author || ""} ${post.title || ""} ${post.content || ""}`),
       ].join(" "));
+      searchCache.set(thread, text);
+      return text;
     }
     function filteredThreads() {
       if (!state.selectedCategory) return [];
@@ -115,13 +118,12 @@
       const error = state.threadErrors.get(String(state.selectedCategory));
       if (error) {
         $("threadHint").textContent = `${cat.name} · 载入失败`;
-        $("threads").innerHTML = `<div class="empty">载入失败：${C.escapeHtml(error)}</div>`;
+        $("threads").innerHTML = `<div class="empty">载入失败：${C.escapeHtml(error)} <button type="button" id="retryThreads">重试</button></div>`;
         renderPosts();
         return;
       }
       $("threadHint").textContent = `${cat.name} · ${C.fmt.format(rows.length)} 个讨论串`;
       if (!rows.length) {
-        state.selectedId = null;
         $("threads").innerHTML = `<div class="empty">没有匹配讨论串</div>`;
         renderPosts();
         return;
@@ -142,8 +144,12 @@
       const label = thread.page_title || thread.page_name;
       return ` · <a href="${C.escapeHtml(C.pageHref(thread.page_name))}">站内页面：${C.escapeHtml(label)}</a>`;
     }
+    let renderedThread, renderedTarget;
     function renderPosts() {
       const thread = state.threads.find((item) => String(item.thread_id) === String(state.selectedId));
+      if (thread === renderedThread && state.targetPostId === renderedTarget) return;
+      renderedThread = thread;
+      renderedTarget = state.targetPostId;
       if (!thread) {
         $("postHint").textContent = "请选择一个讨论串。";
         $("posts").innerHTML = `<div class="empty">帖子会在这里显示。</div>`;
@@ -167,18 +173,15 @@
           </article>
         `).join("") : `<div class="empty">没有抓取到帖子。</div>`}
       `;
-      if (state.targetPostId) {
-        requestAnimationFrame(() => document.querySelector(`[data-post="${CSS.escape(String(state.targetPostId))}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
-      }
     }
     function refreshThreads({ resetPage = false } = {}) {
       if (resetPage) state.listPage = 1;
-      renderCategories();
       renderThreads(filteredThreads());
     }
     async function loadCategoryThreads(categoryId) {
       const key = String(categoryId);
       if (state.threadCache.has(key)) {
+        state.loadingCategory = null;
         state.threads = state.threadCache.get(key);
         refreshThreads();
         applyThreadTarget();
@@ -204,13 +207,15 @@
       }
     }
     function applyThreadTarget() {
-      if (!state.selectedId && state.threads.length) return;
+      if (!state.selectedId) return;
       const rows = filteredThreads();
       const index = rows.findIndex((thread) => String(thread.thread_id) === String(state.selectedId));
       if (index >= 0) {
-        state.listPage = Math.floor(index / pageSize()) + 1;
+        if (!new URLSearchParams(location.search).has("p")) state.listPage = Math.floor(index / pageSize()) + 1;
         renderThreads(rows);
-        C.scrollMobile("posts");
+        const post = state.targetPostId && $("posts").querySelector(`[data-post="${CSS.escape(String(state.targetPostId))}"]`);
+        if (post) post.scrollIntoView({ block: "center" });
+        else C.scrollMobile("posts");
       }
     }
     function handlePagerClick(event) {
@@ -218,6 +223,7 @@
       if (!action) return false;
       if (action.kind === "list") {
         state.listPage = action.page;
+        C.updateParams({ p: action.page });
         renderThreads(filteredThreads());
       }
       return true;
@@ -230,38 +236,74 @@
       state.categories = payload.categories || [];
       state.stats = payload.stats || {};
       renderStats();
-      renderCategories();
-      if (state.selectedCategory) {
-        loadCategoryThreads(state.selectedCategory);
+      const restoreFilters = C.bindFilters({ q: "query", sort: "sort", size: "pageSize" }, () => {
+        if (state.selectedId && !filteredThreads().some((thread) => String(thread.thread_id) === state.selectedId)) {
+          state.selectedId = state.targetPostId = null;
+          C.updateParams({ thread: null, post: null });
+        }
+        refreshThreads({ resetPage: true });
+      });
+      async function restoreView() {
+        restoreFilters();
+        const params = new URLSearchParams(location.search);
+        const threadId = params.get("thread");
+        state.selectedCategory = params.get("category");
+        state.selectedId = threadId;
+        state.targetPostId = params.get("post");
+        state.listPage = C.listPageParam();
+        state.threads = [];
+        renderCategories();
+        if (!state.selectedCategory && threadId) {
+          $("threads").innerHTML = '<div class="empty">正在定位讨论串…</div>';
+          try {
+            const { threads } = await C.loadJson("/data/forum-index.json.gz");
+            if (state.selectedId !== threadId || state.selectedCategory) return;
+            const thread = threads.find((item) => String(item.thread_id) === threadId);
+            if (!thread) throw new Error("当前索引未收录此讨论串");
+            state.selectedCategory = String(thread.category_id);
+            state.threadCache.set(state.selectedCategory, threads.filter((item) => String(item.category_id) === state.selectedCategory));
+            C.updateParams({ category: state.selectedCategory });
+            renderCategories();
+          } catch (error) {
+            if (state.selectedId === threadId && !state.selectedCategory) {
+              $("threads").innerHTML = `<div class="empty">${C.escapeHtml(error.message)} <button type="button" id="retryTarget">重试</button></div>`;
+              renderPosts();
+            }
+            return;
+          }
+        }
+        if (state.categories.some((cat) => String(cat.id) === state.selectedCategory)) await loadCategoryThreads(state.selectedCategory);
+        else refreshThreads();
       }
-      $("query").addEventListener("input", () => refreshThreads({ resetPage: true }));
-      $("sort").addEventListener("change", () => refreshThreads({ resetPage: true }));
-      $("pageSize").addEventListener("change", () => refreshThreads({ resetPage: true }));
+      window.addEventListener("popstate", restoreView);
       $("categories").addEventListener("click", (event) => {
         const row = event.target.closest("[data-category]");
         if (!row) return;
         state.selectedCategory = row.dataset.category;
         state.selectedId = null;
         state.targetPostId = null;
-        history.replaceState(null, "", C.forumHref(state.selectedCategory));
-        state.threads = state.threadCache.get(String(state.selectedCategory)) || [];
-        refreshThreads({ resetPage: true });
+        state.listPage = 1;
+        C.updateParams({ category: state.selectedCategory, thread: null, post: null, p: null }, true);
+        renderCategories();
         loadCategoryThreads(state.selectedCategory);
         C.scrollMobile("threads");
       });
       $("threads").addEventListener("click", (event) => {
         if (handlePagerClick(event)) return;
+        if (event.target.id === "retryThreads") { loadCategoryThreads(state.selectedCategory); return; }
+        if (event.target.id === "retryTarget") { restoreView(); return; }
         const row = event.target.closest(".thread-row");
         if (row) {
           state.selectedId = row.dataset.thread;
           state.targetPostId = null;
-          history.replaceState(null, "", C.forumHref(state.selectedCategory, state.selectedId));
+          C.updateParams({ category: state.selectedCategory, thread: state.selectedId, post: null, p: state.listPage > 1 ? state.listPage : null }, true);
           renderThreads(filteredThreads());
           C.scrollMobile("posts");
         }
       });
       $("threads").addEventListener("keydown", handlePagerClick);
       $("threads").addEventListener("change", handlePagerClick);
+      await restoreView();
     }
     init().catch((err) => { $("categories").innerHTML = `<div class="empty">加载失败：${C.escapeHtml(err.message)}</div>`; });
   </script>

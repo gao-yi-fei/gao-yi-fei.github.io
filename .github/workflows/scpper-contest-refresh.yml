@@ -30,12 +30,14 @@ jobs:
         run: python -m pip install -r tools/requirements-wikidot-crawler.txt
       - name: Synchronize changed Wikidot objects
         run: python tools/incremental_sync_scpper.py --workers 16 --timeout 20 --retries 2
+      - name: Fill missing reader snapshots
+        run: python tools/build_read_only_backup.py --missing
       - name: Commit incremental sync
         run: |
           git config user.name "piglin-site-bot"
           git config user.email "piglin-site-bot@users.noreply.github.com"
           find tools -type d -name __pycache__ -prune -exec rm -rf {} +
-          git add data tools .github
+          git add data tools .github wiki
           if git diff --cached --quiet; then
             echo "No incremental changes."
           else
