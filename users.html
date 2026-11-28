@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SCPPER-MC · 用户索引</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/scpper.css">
+  <link rel="stylesheet" href="/assets/scpper.css?rev=9">
 </head>
 <body>
   <header>
@@ -17,8 +17,8 @@
   <main>
     <ul class="stats" id="stats"></ul>
     <div class="toolbar">
-      <input id="query" type="search" placeholder="搜索用户名、作品、评分页面、评论">
-      <select id="sort">
+      <input id="query" type="search" aria-label="搜索用户" placeholder="搜索用户名、作品、评分页面、评论">
+      <select id="sort" aria-label="用户排序">
         <option value="activity">行为活跃度</option>
         <option value="worksTotal">原创得分</option>
         <option value="worksAverage">原创均分</option>
@@ -27,14 +27,14 @@
         <option value="comments">评论数</option>
         <option value="ratings">评分数</option>
       </select>
-      <select id="filter">
+      <select id="filter" aria-label="用户筛选">
         <option value="all">全部用户</option>
         <option value="published">发布过作品</option>
         <option value="original">发布过原创</option>
         <option value="commented">有评论</option>
         <option value="rated">参与评分</option>
       </select>
-      <select id="worksSort">
+      <select id="worksSort" aria-label="作品排序">
         <option value="score">作品按评分</option>
         <option value="edited">作品按最近编辑</option>
         <option value="created">作品按创建时间</option>
@@ -46,16 +46,17 @@
         <option value="200">每页 200</option>
       </select>
     </div>
+    <div id="indexStatus" class="load-status" role="status"></div>
     <div class="layout">
       <div class="list" id="list"><div class="empty">加载中...</div></div>
       <aside class="detail" id="detail"><section><h2>选择一个用户</h2><p class="small">行为详情会从对应分片读取。</p></section></aside>
     </div>
   </main>
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?rev=9"></script>
   <script>
     const C = window.SCPPER;
     const $ = (id) => document.getElementById(id);
-    const state = { users: [], userMap: new Map(), stats: null, selectedKey: null, listPage: 1, activeTab: "works", tabPages: { works: 1, comments: 1 }, commentPageSize: 50, detailCache: new Map(), detailErrors: new Map(), shardLoads: new Map() };
+    const state = { users: [], userMap: new Map(), stats: null, selectedKey: null, listPage: 1, activeTab: "works", tabPages: { works: 1, comments: 1 }, commentPageSize: 50, detailCache: new Map(), detailErrors: new Map() };
     const pageSize = () => Number($("pageSize").value) || 50;
     const commentsPageSize = () => state.commentPageSize || 50;
     const averageLabel = (value) => value == null ? "n/a" : Number(value).toFixed(2);
@@ -92,7 +93,7 @@
         if (filter === "original" && !user.original_published_count) return false;
         if (filter === "commented" && !user.comment_count) return false;
         if (filter === "rated" && !user.rating_count) return false;
-        return !q || user.search_text.includes(q);
+        return !q || (user.search_text || C.normalize(user.name)).includes(q);
       });
       rows.sort((a, b) => {
         const rank = queryRank(a, q) - queryRank(b, q);
@@ -131,55 +132,32 @@
       </button>`).join("");
       $("list").innerHTML = C.pager("list", rows.length, state.listPage, sliced.size) + body + C.pager("list-bottom", rows.length, state.listPage, sliced.size);
     }
-    function refresh({ resetPage = false } = {}) {
+    function refresh({ resetPage = false, reveal = false } = {}) {
       if (resetPage) { state.listPage = 1; state.tabPages = { works: 1, comments: 1 }; }
       const rows = filteredUsers();
-      if (rows.length && !rows.some((user) => user.key === state.selectedKey)) { state.selectedKey = rows[0].key; state.activeTab = "works"; state.tabPages = { works: 1, comments: 1 }; }
+      const index = rows.findIndex((user) => user.key === state.selectedKey);
+      if (reveal && index >= 0) state.listPage = Math.floor(index / pageSize()) + 1;
+      if (rows.length && index < 0) { state.selectedKey = rows[0].key; state.activeTab = "works"; state.tabPages = { works: 1, comments: 1 }; }
       renderList(rows);
       renderSelected();
       ensureDetailLoaded();
-    }
-    function applyPayload(payload, preferredKey = "") {
-      state.users = payload.users || [];
-      state.stats = payload.stats || {};
-      state.userMap = new Map();
-      state.users.forEach((user) => state.userMap.set(user.key, user));
-      const requested = new URLSearchParams(location.search).get("user")?.trim().toLowerCase();
-      const requestedEntry = requested && state.users.find((user) => String(user.name || "").toLowerCase() === requested);
-      if (preferredKey && state.userMap.has(preferredKey)) state.selectedKey = preferredKey;
-      else if (requestedEntry) state.selectedKey = requestedEntry.key;
-      else if (!state.selectedKey || !state.userMap.has(state.selectedKey)) state.selectedKey = state.users[0]?.key || null;
-      renderStats();
-      refresh();
-    }
-    function loadFullIndex() {
-      C.idle(async () => {
-        try {
-          const full = await C.loadJson("data/user-index.json.gz");
-          applyPayload(full, state.selectedKey);
-        } catch (err) {
-          console.warn("full user index failed", err);
-        }
-      });
     }
     async function ensureDetailLoaded(key = state.selectedKey) {
       if (!key || state.detailCache.has(key) || state.detailErrors.has(key)) return;
       const entry = state.userMap.get(key);
       if (!entry) return;
       try {
-        if (!state.shardLoads.has(entry.detail_shard)) {
-          state.shardLoads.set(entry.detail_shard, C.loadJson(`data/user-details/${entry.detail_shard}.json.gz`).then((payload) => {
-            Object.entries(payload.users || {}).forEach(([userKey, detail]) => state.detailCache.set(userKey, detail));
-          }));
-        }
-        await state.shardLoads.get(entry.detail_shard);
+        const payload = await C.loadJson(`data/user-details/${entry.detail_shard}.json.gz`);
+        Object.entries(payload.users || {}).forEach(([key, user]) => state.detailCache.set(key, user));
+        if (!state.detailCache.has(key)) throw new Error("分片中没有此用户");
       } catch (err) { state.detailErrors.set(key, err.message); }
-      renderSelected();
+      if (state.selectedKey === key) renderSelected();
     }
     function renderPageLine(item, extra = "") {
       const title = C.escapeHtml(pageTitle(item)), meta = C.escapeHtml(pageMeta(item));
-      const link = item.url ? `<a href="${C.escapeHtml(item.url)}" target="_blank" rel="noreferrer">${title}</a>` : title;
-      return `<div class="activity"><strong>${link}</strong><span class="small">${meta}${extra ? ` · ${C.escapeHtml(extra)}` : ""}</span></div>`;
+      const link = item.page_name ? `<a href="${C.escapeHtml(C.pageHref(item.page_name))}">${title}</a>` : title;
+      const original = item.url && !item.url_reused ? ` · <a href="${C.escapeHtml(item.url)}" target="_blank" rel="noreferrer">原页面</a>` : "";
+      return `<div class="activity"><strong>${link}</strong><span class="small">${meta}${extra ? ` · ${C.escapeHtml(extra)}` : ""}${original}</span></div>`;
     }
     function renderPaged(kind, items, emptyText, renderItem, size = pageSize()) {
       if (!items.length) return `<p class="small">${C.escapeHtml(emptyText)}</p>`;
@@ -232,7 +210,7 @@
       const detail = state.detailCache.get(entry.key), error = state.detailErrors.get(entry.key), user = detail || entry;
       const worksAverage = user.works_average_score ?? entry.works_average_score;
       $("detail").innerHTML = `<section><h2>${C.escapeHtml(user.name)}</h2><div class="small">活跃度 ${C.fmt.format(user.activity_score ?? entry.activity_score ?? 0)}</div>${user.profile && !user.deleted ? `<div class="actions"><a href="${C.escapeHtml(user.profile)}" target="_blank" rel="noreferrer">Wikidot 用户页</a></div>` : ""}</section>
-        ${error ? `<section><h3>详情载入失败</h3><p class="small">${C.escapeHtml(error)}</p></section>` : ""}
+        ${error ? `<section><h3>详情载入失败</h3><p class="small">${C.escapeHtml(error)}</p><button type="button" id="retryDetail">重试详情</button></section>` : ""}
         <section><h3>个人信息</h3><div class="tags">
           <span class="tag">作品 ${C.fmt.format(user.published_count ?? entry.published_count ?? 0)}</span>
           <span class="tag">原创 ${C.fmt.format(user.original_published_count ?? entry.original_published_count ?? 0)}</span>
@@ -244,13 +222,14 @@
           <span class="tag">原创均分 ${C.escapeHtml(averageLabel(worksAverage))}</span>
           <span class="tag good">原创总 up ${C.fmt.format(user.works_up_count ?? entry.works_up_count ?? 0)}</span>
           <span class="tag bad">原创总 down ${C.fmt.format(user.works_down_count ?? entry.works_down_count ?? 0)}</span>
-        </div></section>${renderTab(entry, detail)}`;
+        </div></section>${error ? "" : renderTab(entry, detail)}`;
     }
     async function selectUser(key) {
       if (!state.userMap.has(key)) return;
       state.selectedKey = key;
       state.activeTab = "works";
       state.tabPages = { works: 1, comments: 1 };
+      C.updateParams({ user: key, tab: null, p: state.listPage > 1 ? state.listPage : null }, true);
       renderList();
       renderSelected();
       C.scrollMobile("detail");
@@ -259,7 +238,7 @@
     function handlePagerClick(event) {
       const action = C.pagerAction(event);
       if (!action) return false;
-      if (action.kind === "list") { state.listPage = action.page; renderList(); }
+      if (action.kind === "list") { state.listPage = action.page; C.updateParams({ p: action.page }); renderList(); }
       else { state.tabPages[action.kind] = action.page; renderSelected(); }
       return true;
     }
@@ -267,17 +246,42 @@
       $("nav").innerHTML = C.renderNav("users");
       C.wireRefresh();
       await C.initDataVersion();
-      const payload = await C.loadJson("data/users-head.json", false);
-      applyPayload(payload);
-      if (payload.partial) loadFullIndex();
-      for (const id of ["query", "sort", "filter", "pageSize"]) {
-        $(id).addEventListener(id === "query" ? "input" : "change", () => refresh({ resetPage: true }));
+      const restoreFilters = C.bindFilters({ q: "query", sort: "sort", filter: "filter", size: "pageSize" }, () => {
+        C.updateParams({ user: null, tab: null });
+        refresh({ resetPage: true });
+      });
+      function restoreView() {
+        restoreFilters();
+        const params = new URLSearchParams(location.search);
+        const requested = params.get("user");
+        const entry = state.userMap.get(requested) || (requested && state.users.find((user) => C.normalize(user.name) === C.normalize(requested)));
+        state.selectedKey = entry?.key;
+        state.activeTab = ["comments", "ratings"].includes(params.get("tab")) ? params.get("tab") : "works";
+        state.tabPages = { works: 1, comments: 1 };
+        state.listPage = C.listPageParam();
+        refresh({ reveal: entry && !params.has("p") });
+        if (requested && !entry) {
+          state.selectedKey = null;
+          renderList();
+          $("detail").innerHTML = "<section><h2>当前索引未收录此用户</h2></section>";
+        } else if (entry) C.scrollMobile("detail");
       }
+      window.addEventListener("popstate", restoreView);
       $("worksSort").addEventListener("change", () => { state.tabPages.works = 1; renderSelected(); });
       $("list").addEventListener("click", (event) => { if (handlePagerClick(event)) return; const row = event.target.closest(".row"); if (row) selectUser(row.dataset.user); });
       $("list").addEventListener("keydown", handlePagerClick);
       $("list").addEventListener("change", handlePagerClick);
-      $("detail").addEventListener("click", (event) => { if (handlePagerClick(event)) return; const tab = event.target.closest("[data-tab]"); if (tab) { state.activeTab = tab.dataset.tab; renderSelected(); } });
+      $("detail").addEventListener("click", (event) => {
+        if (handlePagerClick(event)) return;
+        if (event.target.id === "retryDetail") { state.detailErrors.delete(state.selectedKey); ensureDetailLoaded(); return; }
+        const tab = event.target.closest("[data-tab]");
+        if (tab) {
+          state.activeTab = tab.dataset.tab;
+          C.updateParams({ user: state.selectedKey, tab: state.activeTab });
+          renderSelected();
+          $("detail").querySelector('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+        }
+      });
       $("detail").addEventListener("keydown", handlePagerClick);
       $("detail").addEventListener("change", (event) => {
         if (event.target.id === "commentPageSize") {
@@ -287,6 +291,13 @@
           return;
         }
         handlePagerClick(event);
+      });
+      await C.loadIndex("/data/user-index.json.gz", "/data/users-head.json", (payload) => {
+        state.users = payload.users || [];
+        state.stats = payload.stats || {};
+        state.userMap = new Map(state.users.map((user) => [user.key, user]));
+        renderStats();
+        restoreView();
       });
     }
     init().catch((err) => { $("list").innerHTML = `<div class="empty">加载失败：${C.escapeHtml(err.message)}</div>`; });

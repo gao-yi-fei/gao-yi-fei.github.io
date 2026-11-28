@@ -1,5 +1,9 @@
-window.SCPPER = (() => {
+globalThis.SCPPER = (() => {
   const fmt = new Intl.NumberFormat("zh-CN");
+  const beijing = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  });
   let cacheToken = new URLSearchParams(location.search).get("v") || "";
   let versionPromise = null;
   const jsonCache = new Map();
@@ -16,27 +20,30 @@ window.SCPPER = (() => {
   function dataUrl(path) {
     return cacheToken ? `${path}${path.includes("?") ? "&" : "?"}v=${encodeURIComponent(cacheToken)}` : path;
   }
-  async function loadJson(path, compressed = true) {
-    const url = dataUrl(path);
-    const key = `${compressed ? "gz" : "plain"}:${url}`;
-    if (jsonCache.has(key)) return jsonCache.get(key);
+  async function readJson(url, compressed = true) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-    let parsed;
-    if (!compressed) parsed = await res.json();
-    else {
-      if (!res.body || !("DecompressionStream" in window)) throw new Error("当前浏览器不支持 gzip 数据解压");
-      parsed = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();
-    }
-    jsonCache.set(key, parsed);
-    return parsed;
+    if (!compressed) return res.json();
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return new Response(bytes).json();
+    if (!globalThis.DecompressionStream) throw new Error("当前浏览器不支持 gzip 数据解压");
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
   }
-  async function initDataVersion() {
-    if (cacheToken) return cacheToken;
-    let stored = "";
-    try { stored = localStorage.getItem("scpper-data-version") || ""; } catch (_) {}
-    if (stored) cacheToken = stored;
-    if (!versionPromise) versionPromise = fetch("data/sync-version.json", { cache: "no-store" })
+  function loadJson(path, compressed = true) {
+    const url = dataUrl(path);
+    if (!jsonCache.has(url)) {
+      jsonCache.set(url, readJson(url, compressed).catch((error) => {
+        jsonCache.delete(url);
+        throw error;
+      }));
+    }
+    return jsonCache.get(url);
+  }
+  async function initDataVersion(force = false) {
+    if (!force && versionPromise) return versionPromise;
+    if (!force && cacheToken) return cacheToken;
+    try { cacheToken = localStorage.getItem("scpper-data-version") || cacheToken; } catch (_) {}
+    versionPromise = fetch("/data/sync-version.json", { cache: "no-store" })
       .then((res) => res.ok ? res.json() : null)
       .then((payload) => {
         cacheToken = String(payload?.version || cacheToken || "");
@@ -45,6 +52,32 @@ window.SCPPER = (() => {
       })
       .catch(() => cacheToken);
     return versionPromise;
+  }
+  async function loadIndex(fullPath, headPath, apply) {
+    const status = document.getElementById("indexStatus");
+    let preview;
+    function showRetry(error) {
+      status.innerHTML = `${preview ? "目前仅显示预览数据。" : ""}完整索引载入失败（${escapeHtml(error.message)}）。 <button type="button">重试</button>`;
+      status.querySelector("button").onclick = full;
+      if (!preview) document.getElementById("list").replaceChildren();
+    }
+    async function full() {
+      status.textContent = preview ? "已显示预览，正在载入完整索引…" : "正在载入完整索引…";
+      let payload;
+      try {
+        payload = await loadJson(fullPath);
+      } catch (error) {
+        if (!preview) {
+          try { preview = await loadJson(headPath, false); } catch (_) {}
+          if (preview) apply(preview);
+        }
+        showRetry(error);
+        return;
+      }
+      status.replaceChildren();
+      apply(payload);
+    }
+    await full();
   }
   function idle(task) {
     if ("requestIdleCallback" in window) {
@@ -68,17 +101,43 @@ window.SCPPER = (() => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
   async function refreshData() {
-    versionPromise = null;
-    cacheToken = "";
-    await initDataVersion();
-    if (!cacheToken) cacheToken = String(Date.now());
-    try { localStorage.setItem("scpper-data-version", cacheToken); } catch (_) {}
-    const next = `${location.pathname}?v=${cacheToken}`;
-    if (location.search) {
-      location.replace(next);
-    } else {
-      location.href = next;
+    const version = await initDataVersion(true);
+    const url = new URL(location.href);
+    url.searchParams.set("v", version || String(Date.now()));
+    if (url.href === location.href) location.reload();
+    else location.replace(url);
+  }
+  function updateParams(changes, push = false) {
+    const url = new URL(location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value == null || value === "") url.searchParams.delete(key);
+      else url.searchParams.set(key, value);
     }
+    if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
+  }
+  function bindFilters(bindings, onChange) {
+    const fields = Object.entries(bindings).map(([key, id]) => {
+      const node = document.getElementById(id);
+      const initial = node.value;
+      node.addEventListener(node.tagName === "SELECT" ? "change" : "input", () => {
+        updateParams({ [key]: node.value === initial ? null : node.value, p: null });
+        onChange();
+      });
+      return { key, node, initial };
+    });
+    function restore() {
+      const params = new URLSearchParams(location.search);
+      for (const { key, node, initial } of fields) {
+        node.value = params.get(key) ?? initial;
+        if (node.tagName === "SELECT" && node.selectedIndex === -1) node.value = initial;
+      }
+    }
+    restore();
+    return restore;
+  }
+  function listPageParam() {
+    const value = Number(new URLSearchParams(location.search).get("p"));
+    return Number.isSafeInteger(value) && value > 0 ? value : 1;
   }
   function renderNav(current) {
     return nav.map(([href, label, key]) => `<a href="${href}" ${key === current ? 'aria-current="page"' : ""}>${label}</a>`).join("") +
@@ -160,40 +219,20 @@ window.SCPPER = (() => {
     if (!value) return "";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
-    return new Intl.DateTimeFormat("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }).format(date).replace(/\//g, "/");
+    return beijing.format(date);
   }
   function tickBeijing(id) {
     const node = document.getElementById(id);
     if (!node) return;
     const render = () => {
-      const now = new Date();
-      const text = new Intl.DateTimeFormat("zh-CN", {
-        timeZone: "Asia/Shanghai",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      }).format(now).replace(/\//g, "/");
-      node.textContent = text;
+      node.textContent = beijing.format(new Date());
     };
     render();
     setInterval(render, 1000);
   }
   function scrollMobile(id) {
     if (window.matchMedia("(max-width: 980px)").matches) {
-      document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "auto" });
     }
   }
   function recentTitle(item) {
@@ -206,8 +245,11 @@ window.SCPPER = (() => {
   }
   function recentLocalHref(item, tab) {
     if (tab === "posts") return forumHref(item.category_id, item.thread_id, item.id);
+    if (tab === "updates" && item.type === "thread") {
+      const post = item.last_post_url?.match(/#post-(\d+)$/)?.[1] || item.id;
+      return forumHref(item.category_id, item.thread_id, post);
+    }
     if (item.page_name) return pageHref(item.page_name);
-    if (tab === "updates" && item.type === "thread") return forumHref(item.category_id, item.thread_id, item.id);
     if (item.category_id || item.thread_id) return forumHref(item.category_id, item.thread_id);
     return "#";
   }
@@ -252,12 +294,12 @@ window.SCPPER = (() => {
     });
     node.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
-      const card = event.target.closest(".activity-card[data-href]");
+      const card = event.target.matches(".activity-card[data-href]") && event.target;
       if (!card) return;
       event.preventDefault();
       location.href = card.dataset.href;
     });
   }
-  idle(registerServiceWorker);
-  return { fmt, escapeHtml, loadJson, initDataVersion, idle, pageHref, forumHref, refreshData, renderNav, wireRefresh, ratingLabel, ratingClass, normalize, pager, pagerAction, pageSlice, kindBadge, formatBeijing, tickBeijing, scrollMobile, recentTitle, recentExternalHref, recentLocalHref, recentTime, recentActor, renderRecentItem, wireRecentCards };
+  if (globalThis.document) registerServiceWorker();
+  return { fmt, escapeHtml, dataUrl, readJson, loadJson, loadIndex, initDataVersion, idle, updateParams, bindFilters, listPageParam, pageHref, forumHref, refreshData, renderNav, wireRefresh, ratingLabel, ratingClass, normalize, pager, pagerAction, pageSlice, kindBadge, formatBeijing, tickBeijing, scrollMobile, recentTitle, recentExternalHref, recentLocalHref, recentTime, recentActor, renderRecentItem, wireRecentCards };
 })();

@@ -1930,6 +1930,19 @@ def detect_current_contest(
     }
 
 
+def build_recent_head(recent: dict[str, Any]) -> dict[str, Any]:
+    keys = ("recent_pages", "recent_edits", "recent_posts", "recent_updates")
+    totals = {key: len(recent.get(key) or []) for key in keys}
+    return {
+        "stats": recent.get("stats") or {},
+        "current_contest": recent.get("current_contest"),
+        **{key: (recent.get(key) or [])[:120] for key in keys},
+        "partial": any(count > 120 for count in totals.values()),
+        "full": "recent-index.json.gz",
+        "totals": totals,
+    }
+
+
 def build_recent_index(
     pages: list[dict[str, Any]],
     forum_index: dict[str, Any],
@@ -2155,19 +2168,7 @@ def write_site(
     )
     with gzip.open(data_dir / "recent-index.json.gz", "wt", encoding="utf-8", compresslevel=9) as handle:
         handle.write(recent_payload)
-    write_json(
-        data_dir / "recent-head.json",
-        {
-            "stats": recent_index.get("stats") or {},
-            "current_contest": recent_index.get("current_contest"),
-            "recent_pages": (recent_index.get("recent_pages") or [])[:120],
-            "recent_edits": (recent_index.get("recent_edits") or [])[:120],
-            "recent_posts": (recent_index.get("recent_posts") or [])[:120],
-            "recent_updates": (recent_index.get("recent_updates") or [])[:120],
-            "partial": True,
-            "full": "recent-index.json.gz",
-        },
-    )
+    write_json(data_dir / "recent-head.json", build_recent_head(recent_index))
 
     home_payload = json.dumps(
         build_home_index(recent_index),

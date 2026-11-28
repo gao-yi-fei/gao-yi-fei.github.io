@@ -84,13 +84,17 @@ jobs:
           SCPPER_FORUM_WORKERS: "24"
         run: python tools/cloud_update_scpper.py --skip-source-archive
 
+      - name: Fill missing reader snapshots
+        if: steps.refresh_window.outputs.run == 'true'
+        run: python tools/build_read_only_backup.py --missing
+
       - name: Commit refreshed site
         if: steps.refresh_window.outputs.run == 'true'
         run: |
           git config user.name "piglin-site-bot"
           git config user.email "piglin-site-bot@users.noreply.github.com"
           find tools -type d -name __pycache__ -prune -exec rm -rf {} +
-          git add -A index.html pages.html users.html forum.html recent.html sw.js assets data tools .github
+          git add -A index.html pages.html users.html forum.html recent.html sw.js assets data tools .github wiki
           if git diff --cached --quiet; then
             echo "No site changes."
           else

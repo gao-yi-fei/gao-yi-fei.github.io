@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SCPPER-MC</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/scpper.css">
+  <link rel="stylesheet" href="/assets/scpper.css?rev=9">
 </head>
 <body>
   <header>
     <div class="topline">
       <div>
         <h1>SCPPER-MC</h1>
-        <p class="lead">SCP基金会 Minecraft 分部备份检索站。这里是基本状态页，完整检索请进入分页。</p>
+        <p class="lead">SCP基金会 Minecraft 分部备份检索站</p>
         <div class="credit">created by piglin</div>
       </div>
       <div class="card" style="min-width:220px">
@@ -23,6 +23,10 @@
     <nav class="nav" id="nav" aria-label="站点导航"></nav>
   </header>
   <main>
+    <form class="home-search" role="search" action="/pages.html" method="get">
+      <input type="search" name="q" aria-label="搜索页面标题或页面名" placeholder="搜索页面标题或页面名">
+      <button type="submit">搜索页面</button>
+    </form>
     <ul class="stats" id="stats"></ul>
     <section class="panel" style="margin-bottom:14px">
       <div class="panel-head">
@@ -52,7 +56,7 @@
       <a href="/recent.html">查看完整最近动态</a>
     </div>
   </main>
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?rev=9"></script>
   <script>
     const C = window.SCPPER;
     const $ = (id) => document.getElementById(id);
@@ -116,22 +120,30 @@
       C.wireRefresh();
       C.tickBeijing("nowBeijing");
       await C.initDataVersion();
-      const payload = await C.loadJson("data/home-index.json.gz");
+      const liveContest = C.loadJson("/data/contest-live.json", false).catch(() => null);
+      const payload = await C.loadJson("/data/home-index.json.gz");
       let contest = payload.current_contest;
-      try {
-        const live = await C.loadJson("data/contest-live.json", false);
-        contest = live.current_contest || contest;
-      } catch (_) {}
       renderStats(payload.stats || {});
       renderContest(contest);
-      setInterval(() => renderContest(contest), 30_000);
       renderRecentList("recentPosts", payload.recent_posts, "posts");
       renderRecentList("recentPages", payload.recent_pages, "pages");
       renderRecentList("recentEdits", payload.recent_edits, "edits");
       C.wireRecentCards(document);
+      const live = await liveContest;
+      if (live?.current_contest) {
+        contest = live.current_contest;
+        renderContest(contest);
+      }
+      let stage = liveContestStage(contest?.schedule);
+      setInterval(() => {
+        const next = liveContestStage(contest?.schedule);
+        if (stage !== next) { stage = next; renderContest(contest); }
+      }, 30_000);
     }
     init().catch((err) => {
-      $("contest").innerHTML = `<div class="empty">加载失败：${C.escapeHtml(err.message)}</div>`;
+      $("contestHint").textContent = "数据未载入";
+      $("contest").innerHTML = `<div class="empty">首页数据载入失败：${C.escapeHtml(err.message)} <button type="button" id="retryHome">重试</button></div>`;
+      $("retryHome").onclick = () => location.reload();
     });
   </script>
 </body>

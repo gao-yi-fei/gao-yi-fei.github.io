@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SCPPER-MC · 最近</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/assets/scpper.css">
+  <link rel="stylesheet" href="/assets/scpper.css?rev=9">
 </head>
 <body>
   <header>
@@ -17,7 +17,7 @@
   <main>
     <ul class="stats" id="stats"></ul>
     <div class="toolbar two">
-      <input id="query" type="search" placeholder="搜索标题、页面、分类、作者或内容">
+      <input id="query" type="search" aria-label="搜索最近动态" placeholder="搜索标题、页面、分类、作者或内容">
       <select id="pageSize" aria-label="每页数量">
         <option value="20">每页 20</option>
         <option value="50" selected>每页 50</option>
@@ -25,29 +25,32 @@
         <option value="200">每页 200</option>
       </select>
     </div>
+    <div id="indexStatus" class="load-status" role="status"></div>
     <section class="panel">
       <div class="tabs" id="tabs" role="tablist">
-        <button type="button" data-tab="posts" aria-selected="true">最近发帖</button>
-        <button type="button" data-tab="pages" aria-selected="false">最近页面</button>
-        <button type="button" data-tab="edits" aria-selected="false">最近编辑</button>
-        <button type="button" data-tab="updates" aria-selected="false">最近更新</button>
+        <button type="button" role="tab" data-tab="posts" aria-selected="true">最近发帖</button>
+        <button type="button" role="tab" data-tab="pages" aria-selected="false">最近页面</button>
+        <button type="button" role="tab" data-tab="edits" aria-selected="false">最近编辑</button>
+        <button type="button" role="tab" data-tab="updates" aria-selected="false">最近更新</button>
       </div>
       <div id="list"><div class="empty">加载中...</div></div>
     </section>
   </main>
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?rev=9"></script>
   <script>
     const C = window.SCPPER;
     const $ = (id) => document.getElementById(id);
-    const state = { payload: null, tab: "posts", page: 1 };
+    const state = { payload: null, tab: "posts", page: 1, loading: false, error: null };
     const pageSize = () => Number($("pageSize").value) || 50;
 
+    const searchCache = new WeakMap();
     function searchText(item) {
-      return C.normalize([
+      if (!searchCache.has(item)) searchCache.set(item, C.normalize([
         item.title, item.page_title, item.thread_title, item.page_name, item.thread_id,
         item.category_name, item.group_name, item.author, item.author_user?.name,
         item.history_author_name, item.latest_editor_name, item.content
-      ].join(" "));
+      ].join(" ")));
+      return searchCache.get(item);
     }
     function tabItems() {
       const payload = state.payload || {};
@@ -58,78 +61,93 @@
     }
     function filteredItems() {
       const q = C.normalize($("query").value);
-      return tabItems().filter((item) => !q || searchText(item).includes(q));
+      const items = tabItems();
+      return q ? items.filter((item) => searchText(item).includes(q)) : items;
     }
     function renderStats(stats) {
+      function count(key) {
+        const loaded = state.payload[key]?.length || 0;
+        return state.payload.totals?.[key] ?? (state.payload.partial ? `预览 ${loaded} 条` : loaded);
+      }
       $("stats").innerHTML = [
-        ["最近页面", state.payload.recent_pages?.length || 0],
-        ["最近编辑", state.payload.recent_edits?.length || 0],
-        ["最近发帖", state.payload.recent_posts?.length || 0],
-        ["综合更新", state.payload.recent_updates?.length || 0],
+        ["最近页面", count("recent_pages")], ["最近编辑", count("recent_edits")],
+        ["最近发帖", count("recent_posts")], ["综合更新", count("recent_updates")],
         ["生成时间", stats.generated_at_beijing || C.formatBeijing(stats.generated_at)],
       ].map(([label, value]) => `<li><span>${label}</span>${typeof value === "number" ? C.fmt.format(value) : C.escapeHtml(value)}</li>`).join("");
+    }
+    async function loadFull() {
+      if (state.loading) return;
+      state.loading = true;
+      state.error = null;
+      const status = $("indexStatus");
+      status.textContent = "正在载入完整动态…";
+      try {
+        state.payload = await C.loadJson("/data/recent-index.json.gz");
+        status.replaceChildren();
+        renderStats(state.payload.stats || {});
+      } catch (error) {
+        state.error = error;
+        status.innerHTML = `完整动态载入失败（${C.escapeHtml(error.message)}）。 <button type="button">重试</button>`;
+        status.querySelector("button").onclick = loadFull;
+      } finally {
+        state.loading = false;
+        render();
+      }
     }
     function render() {
       [...$("tabs").querySelectorAll("[data-tab]")].forEach((button) => {
         button.setAttribute("aria-selected", String(button.dataset.tab === state.tab));
       });
-      const rows = filteredItems();
-      if (!rows.length) {
-        $("list").innerHTML = `<div class="empty">没有匹配动态</div>`;
+      if (!state.payload) {
+        $("list").textContent = state.error ? "" : "加载中…";
         return;
       }
-      const sliced = C.pageSlice(rows, state.page, pageSize());
-      state.page = sliced.page;
-      $("list").innerHTML = C.pager("recent", rows.length, state.page, sliced.size)
-        + sliced.items.map((item) => C.renderRecentItem(item, state.tab, { showTags: true })).join("")
-        + C.pager("recent-bottom", rows.length, state.page, sliced.size);
+      const rows = filteredItems(), size = pageSize(), query = C.normalize($("query").value);
+      const knownTotal = state.payload.totals?.[`recent_${state.tab}`];
+      const total = !query && knownTotal != null ? knownTotal : rows.length;
+      const current = Math.min(state.page, Math.max(1, Math.ceil(total / size)));
+      const needsFull = state.payload.partial && (query || knownTotal == null || Math.min(state.page * size, total) > rows.length);
+      if (needsFull && !state.loading && !state.error) loadFull();
+      if (!needsFull) state.page = current;
+      const items = rows.slice((current - 1) * size, current * size);
+      const empty = needsFull ? "此范围需要完整动态。" : "没有匹配动态";
+      const body = items.length ? items.map((item) => C.renderRecentItem(item, state.tab, { showTags: true })).join("") : `<div class="empty">${empty}</div>`;
+      $("list").innerHTML = total ? C.pager("recent", total, current, size) + body + C.pager("recent-bottom", total, current, size) : body;
     }
     async function init() {
       $("nav").innerHTML = C.renderNav("recent");
       C.wireRefresh();
       await C.initDataVersion();
-      state.payload = await C.loadJson("data/recent-head.json", false);
-      renderStats(state.payload.stats || {});
-      render();
-      if (state.payload.partial) {
-        C.idle(async () => {
-          try {
-            state.payload = await C.loadJson("data/recent-index.json.gz");
-            renderStats(state.payload.stats || {});
-            render();
-          } catch (err) {
-            console.warn("full recent index failed", err);
-          }
-        });
+      const restoreFilters = C.bindFilters({ q: "query", size: "pageSize" }, () => { state.page = 1; render(); });
+      function restoreView() {
+        restoreFilters();
+        const tab = new URLSearchParams(location.search).get("tab");
+        state.tab = ["pages", "edits", "updates"].includes(tab) ? tab : "posts";
+        state.page = C.listPageParam();
+        render();
       }
+      window.addEventListener("popstate", restoreView);
       $("tabs").addEventListener("click", (event) => {
         const tab = event.target.closest("[data-tab]");
         if (!tab) return;
         state.tab = tab.dataset.tab;
         state.page = 1;
+        C.updateParams({ tab: state.tab, p: null }, true);
         render();
       });
-      $("query").addEventListener("input", () => { state.page = 1; render(); });
-      $("pageSize").addEventListener("change", () => { state.page = 1; render(); });
-      $("list").addEventListener("click", (event) => {
+      function handlePager(event) {
         const action = C.pagerAction(event);
         if (!action) return;
         state.page = action.page;
+        C.updateParams({ p: action.page });
         render();
-      });
-      $("list").addEventListener("keydown", (event) => {
-        const action = C.pagerAction(event);
-        if (!action) return;
-        state.page = action.page;
-        render();
-      });
-      $("list").addEventListener("change", (event) => {
-        const action = C.pagerAction(event);
-        if (!action) return;
-        state.page = action.page;
-        render();
-      });
+      }
+      for (const type of ["click", "keydown", "change"]) $("list").addEventListener(type, handlePager);
       C.wireRecentCards($("list"));
+      try { state.payload = await C.loadJson("/data/recent-head.json", false); } catch (_) {}
+      if (state.payload) renderStats(state.payload.stats || {});
+      restoreView();
+      if (!state.payload) await loadFull();
     }
     init().catch((err) => {
       $("list").innerHTML = `<div class="empty">加载失败：${C.escapeHtml(err.message)}</div>`;
