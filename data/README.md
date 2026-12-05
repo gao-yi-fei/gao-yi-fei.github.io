@@ -3,13 +3,13 @@
 - Generated: 2026-12-04T20:56:31+00:00
 - Pages: 1401
 - Users: 373
-- Rated pages: 1389
-- Voters captured: 8421
+- Rated pages: 1388
+- Voters captured: 8416
 - History authors captured: 1388
-- Discussion threads linked: 1109
+- Discussion threads linked: 1110
 - Comment previews captured: 3733
-- Forum threads captured: 1484
-- Page discussion threads linked: 1109
+- Forum threads captured: 1485
+- Page discussion threads linked: 1110
 - Forum posts captured: 5496
 - Shards: 32
 
