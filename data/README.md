@@ -3,8 +3,8 @@
 - Generated: 2026-12-06T20:35:55+00:00
 - Pages: 1401
 - Users: 374
-- Rated pages: 1389
-- Voters captured: 8421
+- Rated pages: 1388
+- Voters captured: 8416
 - History authors captured: 1388
 - Discussion threads linked: 1110
 - Comment previews captured: 3733
