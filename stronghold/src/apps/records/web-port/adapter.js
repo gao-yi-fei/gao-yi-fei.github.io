@@ -1,8 +1,31 @@
 // Browser adapter. No request is sent to a local computer.
-const webWorker=new Worker('./worker.js',{type:'module'})
-const secretDigest='__INVITE_DIGEST__'
+const webWorker=new Worker('./worker.js?v=public1',{type:'module'})
 let pending,crashed=false
-const authKey='sp-invite-v1'
+// Old links may still contain a fragment. Only share the plain site URL.
+async function shareLink(){
+ const url=new URL('./',location.href).href
+ try{
+  await navigator.clipboard.writeText(url)
+  toast('已复制公开链接，直接打开即可演练')
+ }catch{
+  pop('分享网址','<p>把这条链接发给好友，即可直接进入演练。存档仅保存在各自的浏览器。</p><input id="shareLink" readonly>')
+  const el=$('#shareLink')
+  el.value=url;el.select()
+ }
+}
+function importReplay(){
+ const input=document.createElement('input')
+ input.type='file';input.accept='.json,application/json'
+ input.onchange=async()=>{
+  const file=input.files[0]
+  if(!file)return
+  try{
+   await update('restore',{text:await file.text()})
+   toast('已在本机保存独立副本，可回退后重打')
+  }catch(e){toast(e.message)}
+ }
+ input.click()
+}
 webWorker.onmessage=({data:r})=>{
  if(r.progress){$('#busy').textContent=r.progress;return}
  if(r.tables){window.versionData=r.tables;return}
@@ -22,16 +45,10 @@ function saveReplay(obj){
 }
 async function api(b){
  if(busy)throw Error('请等待上一条操作')
- if(!sessionStorage.getItem(authKey)&&!localStorage.getItem(authKey)){
-   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(b.invite||''))),x=>x.toString(16).padStart(2,'0')).join('')
-   if(digest!==secretDigest)throw Error('请使用群内的完整邀请链接或邀请码。')
-   localStorage.setItem(authKey,'1')
- }
  if(crashed)throw Error('模拟线程已停止，请刷新后继续')
- delete b.invite
  busy=true
  const wait=$('#busy')
- wait.textContent=['auto','fight'].includes(b.a?.t)?'正在本地逐帧结算…':b.op==='undo'?'正在复原这一步…':'正在加载演练…'
+ wait.textContent=['auto','fight'].includes(b.a?.t)?'正在本地逐帧结算…':b.op==='restore'?'正在本机校验演练…':b.op==='undo'?'正在复原这一步…':'正在加载演练…'
  const t=setTimeout(()=>wait.hidden=false,150)
  try{
    const result=await new Promise((resolve,reject)=>{pending={resolve,reject};webWorker.postMessage(b)})

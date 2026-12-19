@@ -7,7 +7,7 @@ const arrow={UP:'↑',RIGHT:'→',DOWN:'↓',LEFT:'←'}
 const fixed=['band_gain','band_bonus','band_protect','band_amedic'],seatNames=['自选席','复奏','信仰搅拌机','Touch']
 let seat=0,noSupport=false
 let d,v,selected,dir='RIGHT',route=-1,busy=false,page='home',list,focusId,bandId,timer,dragged,query='',reason=''
-const token=location.hash.slice(1)
+// Discard old link fragments without reading or storing them.
 history.replaceState(null,'',location.pathname)
 const btn=(k,t,c='',disabled=false)=>'<button class="'+c+'" data-k="'+esc(k)+'" '+(disabled?'disabled':'')+'>'+t+'</button>'
 const chips=(a,c='')=>(a||[]).map(x=>'<span class="chip '+c+'">'+esc(x)+'</span>').join(' ')
@@ -15,10 +15,33 @@ const fmt=x=>new Date(x).toLocaleString('zh-CN',{hour12:false})
 function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3600)}
 function pop(title,html){modal.innerHTML='<div class="bar"><h2>'+title+'</h2>'+btn('close','×','close')+'</div>'+html;if(!modal.open)modal.showModal();modal.scrollTop=0}
 // Browser adapter. No request is sent to a local computer.
-const webWorker=new Worker('./worker.js',{type:'module'})
-const secretDigest='2f34fb5bd7e0211d21edb2e5d068eb75b1ab9efb0ff08318c6adab7f851285fb'
+const webWorker=new Worker('./worker.js?v=public1',{type:'module'})
 let pending,crashed=false
-const authKey='sp-invite-v1'
+// Old links may still contain a fragment. Only share the plain site URL.
+async function shareLink(){
+ const url=new URL('./',location.href).href
+ try{
+  await navigator.clipboard.writeText(url)
+  toast('已复制公开链接，直接打开即可演练')
+ }catch{
+  pop('分享网址','<p>把这条链接发给好友，即可直接进入演练。存档仅保存在各自的浏览器。</p><input id="shareLink" readonly>')
+  const el=$('#shareLink')
+  el.value=url;el.select()
+ }
+}
+function importReplay(){
+ const input=document.createElement('input')
+ input.type='file';input.accept='.json,application/json'
+ input.onchange=async()=>{
+  const file=input.files[0]
+  if(!file)return
+  try{
+   await update('restore',{text:await file.text()})
+   toast('已在本机保存独立副本，可回退后重打')
+  }catch(e){toast(e.message)}
+ }
+ input.click()
+}
 webWorker.onmessage=({data:r})=>{
  if(r.progress){$('#busy').textContent=r.progress;return}
  if(r.tables){window.versionData=r.tables;return}
@@ -38,16 +61,10 @@ function saveReplay(obj){
 }
 async function api(b){
  if(busy)throw Error('请等待上一条操作')
- if(!sessionStorage.getItem(authKey)&&!localStorage.getItem(authKey)){
-   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(b.invite||''))),x=>x.toString(16).padStart(2,'0')).join('')
-   if(digest!==secretDigest)throw Error('请使用群内的完整邀请链接或邀请码。')
-   localStorage.setItem(authKey,'1')
- }
  if(crashed)throw Error('模拟线程已停止，请刷新后继续')
- delete b.invite
  busy=true
  const wait=$('#busy')
- wait.textContent=['auto','fight'].includes(b.a?.t)?'正在本地逐帧结算…':b.op==='undo'?'正在复原这一步…':'正在加载演练…'
+ wait.textContent=['auto','fight'].includes(b.a?.t)?'正在本地逐帧结算…':b.op==='restore'?'正在本机校验演练…':b.op==='undo'?'正在复原这一步…':'正在加载演练…'
  const t=setTimeout(()=>wait.hidden=false,150)
  try{
    const result=await new Promise((resolve,reject)=>{pending={resolve,reject};webWorker.postMessage(b)})
@@ -63,7 +80,7 @@ async function update(op,x={}){
  const next=await api({op,id:d?.id,rev:d?.rev,...x,reason})
  d=next;v=d.view;modal.close();nav('home')
  if(op==='act')reason=''
- if(op==='new'||op==='view'||op==='undo'||old?.view.round!==v.round){route=-1;dir='RIGHT';reason='';window.scrollTo(0,0)}
+ if(op==='new'||op==='view'||op==='restore'||op==='undo'||old?.view.round!==v.round){route=-1;dir='RIGHT';reason='';window.scrollTo(0,0)}
  if(v.phase==='setup'){seat=0;noSupport=false;bandId='band_gain';focusId=v.lines[0].id;query=''}
  selected=null;render()
  if(op==='view'&&d.native?.itemRules==='legacy')pop('旧版道具存档','<p>本局按修复前的规则回放。定期存折、博士投影等道具的效果可能有误。用同一种子另开一局会启用新版规则，原记录保留。</p>'+btn('sameSeed','用新版规则另开一局','primary full')+btn('close','继续查看旧局','full'))
@@ -76,7 +93,7 @@ function home(){
  app.innerHTML=`<section class="hero">${heroArt()}<div><div class="eyebrow">CO-OP　 /　四人协作</div><h1>协作演练场</h1><p>一席由你指挥，三名 AI 队友共同迎敌。战斗在你的设备上运行。</p><div class="row">${btn('new','新建演练　 →','primary big')}${last?btn('view:'+last.id,'继续上局　R'+last.label.split('R').at(-1).split(' ')[0],'big'):''}${btn('seed','指定种子','ghost')}</div></div></section>
  <div class="bar space"><h2>出战编队 <small>　04 / 04</small></h2><small>协作 · 深渊　/　规程 V3.1.1</small></div>
  <section class="four">${[['自主指挥','选择策略与阵容，决定每一手运营。','玩家','◆'],['复奏','优先凑对子，借晋升奖励补强阵容。','晋升运营','◇'],['信仰搅拌机','视队友生命与自身余量换血支援。','生命支援','♡'],['Touch','为小队提供外勤医疗支持。','医疗保障','✚']].map(([n,t,label,icon],i)=>`<article class="panel seat ${i?'':'human'}"><div class="bar"><small>0${i+1}　/　${i?'AI':'YOU'}</small><b class="symbol">${icon}</b></div><h3>${n}</h3><p>${t}</p><small class="role">${label}</small></article>`).join('')}</section>
- <section class="panel intro"><div><h3>浏览器本地存档</h3><p>操作、回退分支和战报自动保存在当前浏览器。可导出记录交给房主复盘。请勿填写个人信息。</p></div>${btn('help','查看说明 ↗')}</section>`
+ <section class="panel intro"><div><h3>浏览器本地存档</h3><p>链接公开，打开即可演练。存档只保存在当前浏览器。可在「我的记录」导入或导出演练。</p></div>${'<div class="row">'+btn('share','复制网址','primary')+btn('help','查看说明 ↗')+'</div>'}</section>`
 }
 function setup(){
  const pick=v.playable.find(x=>x.id===focusId)?.support
@@ -93,7 +110,7 @@ function bands(){
 }
 function archive(){
  nav('archive')
- app.innerHTML='<div class="bar space"><h2>我的记录</h2>'+btn('new','新建演练','primary')+'</div><p>记录保存在当前浏览器，可随时继续。清理网站数据前请导出。</p>'+list.games.map(g=>'<div class="panel bar record"><div><b>'+esc(g.label)+'</b><p>#'+g.seed+'　'+fmt(g.stamp)+'　'+g.rev+' 步</p></div>'+btn('savefile:'+g.id,'导出')+btn('view:'+g.id,g.status==='draft'?'继续 →':'查看 · '+({pending:'待审核',approved:'已审核',rejected:'退回'}[g.status]||g.status))+'</div>').join('')+list.reports.map(r=>'<div class="panel record">手录记录　'+fmt(r.stamp)+'　'+esc(r.status)+'</div>').join('')+(!list.games.length&&!list.reports.length?'<div class="panel">暂无记录</div>':'')
+ app.innerHTML='<div class="bar space"><h2>我的记录</h2><div class="row">'+btn('restore','导入演练 JSON')+btn('new','新建演练','primary')+'</div>'+'</div><p>可导入浏览器版导出的演练，另存为独立副本。清理网站数据前请导出。</p>'+list.games.map(g=>'<div class="panel bar record"><div><b>'+esc(g.label)+'</b><p>#'+g.seed+'　'+fmt(g.stamp)+'　'+g.rev+' 步</p></div>'+btn('savefile:'+g.id,'导出')+btn('view:'+g.id,g.status==='draft'?'继续 →':'查看 · '+({pending:'待审核',approved:'已审核',rejected:'退回'}[g.status]||g.status))+'</div>').join('')+list.reports.map(r=>'<div class="panel record">手录记录　'+fmt(r.stamp)+'　'+esc(r.status)+'</div>').join('')+(!list.games.length&&!list.reports.length?'<div class="panel">暂无记录</div>':'')
 }
 function manual(){
  nav('manual')
@@ -164,6 +181,8 @@ async function click(key){
  if(k==='close')return modal.close()
  if(k==='help')return pop('玩法与采集说明',help)
  if(k==='home'||k==='archive'){list=await api({op:'list'});d=v=null;return k==='home'?home():archive()}
+ if(k==='share')return shareLink()
+ if(k==='restore')return importReplay()
  if(k==='manual')return manual()
  if(k==='import'){const el=document.createElement('input');el.type='file';el.accept='.json';el.onchange=async()=>{try{if(el.files[0].size>32000)throw Error();fill(JSON.parse(await el.files[0].text()));localStorage.spLabDraft=JSON.stringify(draft())}catch{toast('文件无效或过大')}};return el.click()}
  if(k==='download'){const a=document.createElement('a');a.download='report.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(draft(),null,2)]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return}
@@ -220,12 +239,16 @@ app.ondragstart=e=>{dragged=Number(e.target.dataset.uid);e.dataTransfer.setData(
 app.ondragover=e=>{if(dragged&&e.target.closest('.cell'))e.preventDefault()}
 app.ondrop=e=>{e.preventDefault();const b=e.target.closest('button.cell');if(!busy&&b&&dragged){selected=dragged;dir=piece()?.dir||'RIGHT';click(b.dataset.k).catch(x=>toast(x.message))}dragged=null}
 app.ondragend=()=>dragged=null
-async function start(invite){
- try{list=await api({op:'list',invite});home()}
- catch(e){$('#conn').textContent='等待邀请';app.innerHTML='<section class="panel space"><h2>群友测试入口</h2><p>'+esc(e.message)+'</p><input id="invite" type="password" placeholder="邀请凭证或完整链接"><button class="primary" id="enter">进入演练</button></section>';$('#enter').onclick=()=>start($('#invite').value.trim().split('#').at(-1))}
+async function start(){
+ try{list=await api({op:'list'});home()}
+ catch{
+  $('#conn').textContent='无法加载'
+  app.innerHTML='<section class="panel space"><h2>无法打开本地存档</h2><p>请允许浏览器保存网站数据，再重新加载。</p><button class="primary" id="reloadLab">重新加载</button></section>'
+  $('#reloadLab').onclick=()=>location.reload()
+ }
 }
 let simple=false,overlay=true
-start(token)
+start()
 
 window.openTool=k=>click(k).catch(e=>toast(e.message))
 window.getGame=()=>d?.native

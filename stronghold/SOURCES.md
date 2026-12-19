@@ -13,10 +13,9 @@ Use Node.js 22 or newer. Run in the src directory. Keep upstream data files byte
     git -c core.autocrlf=false clone --depth 1 --branch v0.4.2 https://github.com/sganggs/Stronghold-Protocol.git client/v0.4.2/Stronghold-Protocol
     cd apps/records
     npm install --prefix testing esbuild@0.28.2
-    node -e "const fs=require('node:fs');fs.mkdirSync('private',{recursive:true});fs.writeFileSync('private/invite.txt',require('node:crypto').randomBytes(24).toString('hex'),{flag:'wx'})"
     node build.mjs
     node web-port/build.mjs
     node web-port/shell.mjs
     node web-port/source.mjs
 
-Serve only web-port/dist on HTTPS or localhost. Use your own invitation in the URL fragment. This client-side check is a convenience only. Do not publish any private files.
+Serve only web-port/dist on HTTPS or localhost. The browser build is public. Share the plain directory URL. No invitation file or server is needed. Imported games are replayed locally and saved as new copies. Do not publish any private files.

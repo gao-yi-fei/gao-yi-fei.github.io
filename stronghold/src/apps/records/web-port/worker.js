@@ -68,6 +68,28 @@ function branch(r){
  for(let k=r.head;k;k=r.log[k-1].parent)path.push(r.log[k-1])
  return path.reverse()
 }
+// Exported files are data. Never reuse external IDs, labels or saved results.
+function readReplay(text){
+ let x
+ try{x=JSON.parse(text.replace(/^\uFEFF/,''))}catch{throw Error('无法读取 JSON，请选择导出的演练文件')}
+ if(x?.source!=='browser-v1'||x.version!=='act3autochess@V3_1_1'||x.release!=='0.4.2')
+  throw Error('请选择浏览器版 V3.1.1 的演练存档，手录文件请在实战手录中导入')
+ if(!Array.isArray(x.log)||!Number.isInteger(x.seed)||x.seed<1||x.seed>2147483647)throw Error('演练数据不完整')
+ const path=[]
+ for(const [i,e] of x.log.entries()){
+  if(e?.parent!==(path.at(-1)||0))throw Error('无法还原第 '+(i+1)+' 步的分支')
+  if(Object.hasOwn(e,'undo')){
+   if(e.a||e.n!=null||!Number.isInteger(e.undo)||e.undo<0||e.undo>=path.length)throw Error('回退步骤无效')
+   path.length=e.undo
+   continue
+  }
+  if(e.n!==i+1||typeof e.a?.t!=='string'||!Number.isInteger(e.r)||e.r<0||e.r>15)throw Error('演练步骤无效')
+  if(e.a.t==='open'&&(e.a.itemRules!==x.version+'/items-v1'||e.a.supportPolicy!=='targeted'||e.a.kitProfile!=='community-v1'))throw Error('此存档的开局规则与当前版本不同')
+  path.push(e.n)
+ }
+ if((path.at(-1)||0)!==x.head)throw Error('演练分支终点不匹配')
+ return {id:id(),seed:x.seed,source:x.source,version:x.version,release:x.release,log:x.log,head:x.head,rev:x.log.length,status:'draft',imported:true,note:typeof x.note==='string'?x.note.slice(0,2000):''}
+}
 async function run(b){
  await init()
  if(b.op==='list')return {games:await entries('list'),reports:await entries('reports')}
@@ -76,11 +98,12 @@ async function run(b){
   await req(db.transaction('reports','readwrite').objectStore('reports').put(obj))
   return {download:obj}
  }
- let r=b.op==='new'?{id:id(),seed:Number(b.seed||0)||crypto.getRandomValues(new Uint32Array(1))[0]%2147483647+1,log:[],rev:0,status:'draft',head:0,source:'browser-v1',version:'act3autochess@V3_1_1',release:'0.4.2'}:await read('games',b.id)
+ const restoring=b.op==='restore'
+ let r=restoring?readReplay(b.text):b.op==='new'?{id:id(),seed:Number(b.seed||0)||crypto.getRandomValues(new Uint32Array(1))[0]%2147483647+1,log:[],rev:0,status:'draft',head:0,source:'browser-v1',version:'act3autochess@V3_1_1',release:'0.4.2'}:await read('games',b.id)
  if(!r||!Number.isInteger(r.seed)||r.seed<1||r.seed>2147483647)throw Error('请检查存档和种子')
  if(b.op==='export')return {download:r}
- const original=b.op==='new'?undefined:r.rev
- if(!['new','view'].includes(b.op)&&r.rev!==b.rev)throw Error('记录已更新，请从我的记录重新打开')
+ const original=b.op==='new'||restoring?undefined:r.rev
+ if(!restoring&&!['new','view'].includes(b.op)&&r.rev!==b.rev)throw Error('记录已更新，请从我的记录重新打开')
  if(b.op==='submit'){
   r.note=String(b.note||'').slice(0,2000)
   r.rev++;r.stamp=Date.now()
@@ -96,7 +119,16 @@ async function run(b){
  }
  if(active?.id!==r.id||active.head!==r.head){
   const g=game(r.seed)
-  for(const e of path)g.act(e.a)
+  for(const e of path){
+   const battle=restoring&&['fight','auto'].includes(e.a.t)
+   if(battle)postMessage({progress:'正在本机复盘第 '+e.r+' 回合…'})
+   try{g.act(e.a)}catch(err){
+    if(restoring)throw Error('演练第 '+e.n+' 步无法复现，未保存')
+    throw err
+   }
+   if(battle&&JSON.stringify(g.view().history.filter(h=>h.r>=e.r))!==JSON.stringify(e.combat))
+    throw Error('第 '+e.r+' 回合战报与本机结算不一致，未保存')
+  }
   active={id:r.id,g,head:r.head}
  }
  const g=active.g
@@ -112,9 +144,9 @@ async function run(b){
  }
  const view=g.view()
  if(b.op!=='view'){
-  if(b.op!=='new')r.rev++
+  if(!restoring&&b.op!=='new')r.rev++
   r.stamp=Date.now()
-  r.label=(view.team?.[0].band||'准备中')+' · R'+view.round+(view.phase==='end'?' · 已结算':'')
+  r.label=(r.imported?'导入 · ':'')+(view.team?.[0].band||'准备中')+' · R'+view.round+(view.phase==='end'?' · 已结算':'')
   r.result={phase:view.phase,bosses:view.bosses,outcome:view.outcome}
   await save(r,original)
  }

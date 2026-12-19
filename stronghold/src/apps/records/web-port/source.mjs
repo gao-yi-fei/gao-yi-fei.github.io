@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {mkdirSync,readFileSync as read,writeFileSync as write,readdirSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync as read,writeFileSync as write,readdirSync} from 'node:fs'
 import {resolve,dirname,relative} from 'node:path'
 const out='web-port/dist/'
 const sources=['game.mjs','match-runtime.mjs','terrain.mjs','legacy-support.mjs','release.mjs','native-entry.js','native.css','client-layout.mjs','../../research/src/current/coop-plan.mjs','../../research/src/teams/n20_reprise_supports.mjs','public/index.html','public/map.js','public/main.js','public/style.css','web-port/worker.js','web-port/bridge.js','web-port/adapter.js','web-port/build.mjs','web-port/shell.mjs','web-port/source.mjs']
@@ -26,15 +26,14 @@ Use Node.js 22 or newer. Run in the src directory. Keep upstream data files byte
     git -c core.autocrlf=false clone --depth 1 --branch v0.4.2 https://github.com/sganggs/Stronghold-Protocol.git client/v0.4.2/Stronghold-Protocol
     cd apps/records
     npm install --prefix testing esbuild@0.28.2
-    node -e "const fs=require('node:fs');fs.mkdirSync('private',{recursive:true});fs.writeFileSync('private/invite.txt',require('node:crypto').randomBytes(24).toString('hex'),{flag:'wx'})"
     node build.mjs
     node web-port/build.mjs
     node web-port/shell.mjs
     node web-port/source.mjs
 
-Serve only web-port/dist on HTTPS or localhost. Use your own invitation in the URL fragment. This client-side check is a convenience only. Do not publish any private files.
+Serve only web-port/dist on HTTPS or localhost. The browser build is public. Share the plain directory URL. No invitation file or server is needed. Imported games are replayed locally and saved as new copies. Do not publish any private files.
 `)
-const secrets=['invite','key'].map(k=>read('private/'+k+'.txt','utf8').trim()).filter(Boolean)
+const secrets=['invite','key'].map(k=>'private/'+k+'.txt').filter(p=>existsSync(p)).map(p=>read(p,'utf8').trim()).filter(Boolean)
 for(const file of readdirSync(out,{recursive:true,withFileTypes:true}).filter(f=>f.isFile())){
  const content=read(resolve(file.parentPath,file.name),'utf8')
  if(secrets.some(s=>content.includes(s))||/C:[\\/]Users[\\/]|D:[\\/]Codex[\\/]|gh[pousr]_[\w]{20,}/i.test(content))throw Error('Check '+file.name)
