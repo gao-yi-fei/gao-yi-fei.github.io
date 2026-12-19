@@ -15,8 +15,26 @@ const fmt=x=>new Date(x).toLocaleString('zh-CN',{hour12:false})
 function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3600)}
 function pop(title,html){modal.innerHTML='<div class="bar"><h2>'+title+'</h2>'+btn('close','×','close')+'</div>'+html;if(!modal.open)modal.showModal();modal.scrollTop=0}
 // Browser adapter. No request is sent to a local computer.
-const webWorker=new Worker('./worker.js?v=public1',{type:'module'})
-let pending,crashed=false
+const webWorker=new Worker('./worker.js?v=lab22',{type:'module'})
+let pending,crashed=false,sampleOn=localStorage.getItem('lab-share-v1')!=='off',syncText=''
+function syncMode(){
+ webWorker.postMessage({op:'sync',enabled:sampleOn})
+}
+function syncLabels(){
+ document.querySelectorAll('[data-upload]').forEach(x=>x.textContent=!sampleOn?'仅本机':d&&!d.canSample?'本地存档':syncText||'自动上传')
+}
+function sampleChoice(){
+ return '<label class="lab-option"><input type="checkbox" id="sampleOpt" '+(sampleOn?'checked':'')+'> 自动上传新演练战报</label><p class="sample-info">每战后分享本局种子、游戏操作、回退和战斗结果，用于策略研究。批注、手录和导入存档留在本机。可随时关闭，已上传数据保留。</p>'
+}
+document.addEventListener('change',e=>{
+ if(e.target.id!=='sampleOpt')return
+ sampleOn=e.target.checked
+ localStorage.setItem('lab-share-v1',sampleOn?'on':'off')
+ syncText='';syncMode();syncLabels()
+})
+window.addEventListener('online',syncMode)
+window.addEventListener('storage',e=>{if(e.key==='lab-share-v1'){sampleOn=e.newValue!=='off';syncMode();syncLabels();if($('#sampleOpt'))$('#sampleOpt').checked=sampleOn}})
+
 // Old links may still contain a fragment. Only share the plain site URL.
 async function shareLink(){
  const url=new URL('./',location.href).href
@@ -24,7 +42,7 @@ async function shareLink(){
   await navigator.clipboard.writeText(url)
   toast('已复制公开链接，直接打开即可演练')
  }catch{
-  pop('分享网址','<p>把这条链接发给好友，即可直接进入演练。存档仅保存在各自的浏览器。</p><input id="shareLink" readonly>')
+  pop('分享网址','<p>把这条链接发给好友，即可直接进入演练。可在开局前选择是否分享演练数据。</p><input id="shareLink" readonly>')
   const el=$('#shareLink')
   el.value=url;el.select()
  }
@@ -43,6 +61,7 @@ function importReplay(){
  input.click()
 }
 webWorker.onmessage=({data:r})=>{
+ if(r.sync){syncText=r.sync;syncLabels();return}
  if(r.progress){$('#busy').textContent=r.progress;return}
  if(r.tables){window.versionData=r.tables;return}
  const task=pending
@@ -50,6 +69,7 @@ webWorker.onmessage=({data:r})=>{
  if(r.error)task.reject(Error(r.error))
  else task.resolve(r.ok)
 }
+syncMode()
 webWorker.onerror=()=>{crashed=true;pending?.reject(Error('模拟线程已中断，请刷新后从记录中继续'))}
 function saveReplay(obj){
  const blob=new Blob([JSON.stringify(obj)],{type:'application/json'})
@@ -67,7 +87,7 @@ async function api(b){
  wait.textContent=['auto','fight'].includes(b.a?.t)?'正在本地逐帧结算…':b.op==='restore'?'正在本机校验演练…':b.op==='undo'?'正在复原这一步…':'正在加载演练…'
  const t=setTimeout(()=>wait.hidden=false,150)
  try{
-   const result=await new Promise((resolve,reject)=>{pending={resolve,reject};webWorker.postMessage(b)})
+   const result=await new Promise((resolve,reject)=>{pending={resolve,reject};webWorker.postMessage({...b,share:sampleOn})})
    $('#conn').innerHTML='<i></i> 本机模拟'
    if(result.download)saveReplay(result.download)
    return result
@@ -93,7 +113,7 @@ function home(){
  app.innerHTML=`<section class="hero">${heroArt()}<div><div class="eyebrow">CO-OP　 /　四人协作</div><h1>协作演练场</h1><p>一席由你指挥，三名 AI 队友共同迎敌。战斗在你的设备上运行。</p><div class="row">${btn('new','新建演练　 →','primary big')}${last?btn('view:'+last.id,'继续上局　R'+last.label.split('R').at(-1).split(' ')[0],'big'):''}${btn('seed','指定种子','ghost')}</div></div></section>
  <div class="bar space"><h2>出战编队 <small>　04 / 04</small></h2><small>协作 · 深渊　/　规程 V3.1.1</small></div>
  <section class="four">${[['自主指挥','选择策略与阵容，决定每一手运营。','玩家','◆'],['复奏','优先凑对子，借晋升奖励补强阵容。','晋升运营','◇'],['信仰搅拌机','视队友生命与自身余量换血支援。','生命支援','♡'],['Touch','为小队提供外勤医疗支持。','医疗保障','✚']].map(([n,t,label,icon],i)=>`<article class="panel seat ${i?'':'human'}"><div class="bar"><small>0${i+1}　/　${i?'AI':'YOU'}</small><b class="symbol">${icon}</b></div><h3>${n}</h3><p>${t}</p><small class="role">${label}</small></article>`).join('')}</section>
- <section class="panel intro"><div><h3>浏览器本地存档</h3><p>链接公开，打开即可演练。存档只保存在当前浏览器。可在「我的记录」导入或导出演练。</p></div>${'<div class="row">'+btn('share','复制网址','primary')+btn('help','查看说明 ↗')+'</div>'}</section>`
+ <section class="panel intro"><div><h3>数据与存档</h3><p>可在「我的记录」导入或导出本地存档。</p>${sampleChoice()}</div>${'<div class="row">'+btn('share','复制网址','primary')+btn('help','查看说明 ↗')+'</div>'}</section>`
 }
 function setup(){
  const pick=v.playable.find(x=>x.id===focusId)?.support
@@ -102,7 +122,7 @@ function setup(){
  app.innerHTML=`<div class="bar space"><h2>选择策略</h2><small>种子 #${v.seed}</small></div>
  <div class="panel ban">本局禁用　${chips(v.ban,'red')}</div><div class="layout setup"><section class="panel"><div class="bar"><h3>可用策略　<small>${v.available.length}</small></h3><input id="search" placeholder="搜索策略 / 效果" value="${esc(query)}"></div><div id="bands"></div></section>
  <aside><section class="panel"><h3>选择接管席位</h3><div class="row">${seatNames.map((n,i)=>btn('seat:'+i,n,seat===i?'active':'')).join('')}</div><p>AI 友军　${seatNames.map((n,i)=>i===0?'铃兰':n).filter((n,i)=>i!==seat).join('、')}</p><h2 class="accent">${esc(band.name)}</h2><p>生命 ${band.hp}</p><p>${clean(band.desc)}</p></section>
- <section class="panel"><h3>起手意向</h3><p>决定本局外援与队友分工，局中可自由转阵。</p><div class="row">${v.playable.map(x=>btn('focus:'+x.id,x.name,x.id===focusId?'active':'')).join('')}</div>${support}<p>接管固定席时，铃兰补位。</p>${btn('open','确认并进入部署　 →','primary full big')}</section></aside></div>`
+ <section class="panel"><h3>起手意向</h3><p>决定本局外援与队友分工，局中可自由转阵。</p><div class="row">${v.playable.map(x=>btn('focus:'+x.id,x.name,x.id===focusId?'active':'')).join('')}</div>${support}<p>接管固定席时，铃兰补位。</p>${d.canSample?sampleChoice():""}${btn('open','确认并进入部署　 →','primary full big')}</section></aside></div>`
  bands()
 }
 function bands(){
@@ -138,10 +158,8 @@ function shop(){
 }
 function side(){
  const p=v.team[0],last=v.history.at(-1)
- return `<aside><section class="panel"><div class="bar"><h3>协作小队</h3><small>${v.team.filter(x=>x.alive).length} / 4 存活</small></div>
- ${v.team.map((x,i)=>`<button class="mate" data-k="mate:${i}"><div class="bar"><b>${i?'AI '+i:'你'}　${esc(x.band)}</b><small>${x.layers} 层 ↗</small></div><div class="bar"><span>${esc(x.line)} · ${x.level} 本</span><span>${x.alive?'♡ '+x.lp:'出局'}</span></div><div class="hp"><div style="width:${Math.min(100,100*Math.max(0,x.lp)/x.max)}%"></div></div></button>`).join('')}</section>
- <section class="panel"><h3>当前盟约</h3><div class="row">${p.bonds.map(x=>'<span class="chip '+(x.active?'live':'')+'">'+esc(x.name)+' '+x.count+' · '+x.layers+' 层</span>').join('')||'<p>部署后显示盟约与层数</p>'}</div><p>${clean(v.command?.desc)}</p>${v.command?.usable?btn('command','发动指挥 · '+v.command.currentCost,'active'):''} ${btn('effects','效果与禁用')}</section>
- ${last?`<section class="panel"><h3>R${last.r} 战报</h3><p>漏怪 ${last.leaks?.[0]??'—'}　层数 ${last.values[0][0]} → ${last.values[0][1]??'—'}<br>全队合计 ${last.frames?.reduce((n,f)=>n+f.frames,0)} 帧</p>${btn('history','逐轮复盘 ↗')}</section>`:''}</aside>`
+ return `<aside> <section class="panel"><h3>当前盟约</h3><div class="row">${p.bonds.map(x=>'<span class="chip '+(x.active?'live':'')+'">'+esc(x.name)+' '+x.count+' · '+x.layers+' 层</span>').join('')||'<p>部署后显示盟约与层数</p>'}</div><p>${clean(v.command?.desc)}</p>${v.command?.usable?btn('command','发动指挥 · '+v.command.currentCost,'active'):''} ${btn('effects','效果与禁用')}</section>
+ ${last?`<section class="panel"><h3>R${last.r} 战报</h3><p>漏怪 ${last.leaks?.[0]??'—'}　层数 ${last.values[0][0]} → ${last.values[0][1]??'—'}<br>战斗用时 ${Math.max(...last.frames.map(f=>f.frames))} 帧</p>${btn('history','逐轮复盘 ↗')}</section>`:''}</aside>`
 }
 function render(){
  if(v.phase==='draft'&&d.native)simple=false
@@ -156,7 +174,7 @@ function render(){
  ${options.length?'<section class="panel"><h3>选择一项</h3>'+options.map((c,i)=>btn('choice:'+i,esc(c.name||'选项 '+(i+1))+'<p>'+clean(c.desc)+'</p>','option')).join('')+'</section>':''}
  ${end?'<section class="panel"><h2>'+(v.outcome?.hiddenCleared?'隐秘核心通关':v.outcome?.victory?'通关':'未通关')+'</h2>'+v.bosses.map(b=>'<p>'+esc(b.name)+'　剩余 '+Math.ceil(b.left).toLocaleString()+' / '+b.hp.toLocaleString()+'　门槛统计 '+b.gate+' 层</p>').join('')+'<div class="row">'+btn('history','逐轮复盘')+btn('submit',locked?'已提交':'导出这局','primary',locked)+btn('new','再开一局')+'</div></section>':''}
  ${draft?'':board()}${draft||end?'':shop()}
- ${!end&&!draft&&!locked?`<div class="bar panel action"><div class="row">${btn('full','⛶ 全屏')}${btn('squad','小队与盟约','squadbtn')}${v.command?.usable?btn('command','发动指挥'):''}</div><div class="row">${btn('auto','托管一回合')}${btn('fight','确认开战　 →','primary big',!v.canReady)}</div></div>`:''}</div>${side()}</div><div class="rotate"><h2>请横屏部署</h2><p>将设备横放，或使用横向全屏。</p>${btn('full','横向全屏','primary')}${btn('home','返回首页')}</div>`
+ ${!end&&!draft&&!locked?`<div class="bar panel action"><div class="row">${btn('full','⛶ 全屏')}${btn('bonds','我的盟约')}${v.command?.usable?btn('command','发动指挥'):''}</div><div class="row">${btn('auto','托管一回合')}${btn('fight','确认开战　 →','primary big',!v.canReady)}</div></div>`:''}</div>${side()}</div><div class="rotate"><h2>请横屏部署</h2><p>将设备横放，或使用横向全屏。</p>${btn('full','横向全屏','primary')}${btn('home','返回首页')}</div>`
 }
 function target(k,i,j){
  const q=piece(),p=v.team[0],to=k==='tile'?{area:'board',row:i,col:j}:{area:k,idx:i}
@@ -171,7 +189,7 @@ function target(k,i,j){
 const help=`<h3>一人决策，三席联防</h3><p>查看禁用，选择策略和起手阵容。炎可带赤刃明霄陈三技能，维多利亚可带莫菲丝三技能，叙拉古可带予愿安洁莉娜二技能。均可选择不带，其余阵容默认不带。队友根据可用阵营分工，使用同一牌库。你完成运营后，三席各自行动。信仰搅拌机有条件地支援，队友无法保证全队存活。</p>
 <h3>操作</h3><p>商店点一次选中，再点确认购买。把手牌拖到格子后用方向轮确定朝向。分路分析可切换到点选部署。点场上干员后可调方向、换位、退回手牌或卖出。道具先点道具再点目标。多色路线展示各路来敌的寻路预览，实际绕行以引擎为准。</p>
 <p>开战省去播放时间，保留原引擎计算。托管仅接管本回合。回退可恢复到任一步之后，跨回合需要重新结算。批注会附在下一步操作上。</p>
-<h3>数据使用</h3><p>演练不依赖房主电脑。记录保存在当前设备，可导出包含种子、分支、操作、战况和批注的 JSON 文件。导出的文件不会自动发送。</p>`
+<h3>数据使用</h3><p>演练不依赖房主电脑。记录保存在当前设备，可导出包含种子、分支、操作、战况和批注的 JSON 文件。启用上传时，新演练每战结束自动回传种子、操作、回退和战况。批注、手录及导入档不上传。</p>`
 async function click(key){
  const [k,s,z]=key.split(':')
  if(k==='simple'||k==='native'){simple=k==='simple';render();return}
@@ -181,6 +199,7 @@ async function click(key){
  if(k==='close')return modal.close()
  if(k==='help')return pop('玩法与采集说明',help)
  if(k==='home'||k==='archive'){list=await api({op:'list'});d=v=null;return k==='home'?home():archive()}
+ if(k==='syncSettings')return pop('数据设置',sampleChoice()+'<p>关闭后将清空本机待上传队列。重新开启对新演练生效。</p>')
  if(k==='share')return shareLink()
  if(k==='restore')return importReplay()
  if(k==='manual')return manual()
@@ -197,15 +216,14 @@ async function click(key){
  if(k==='band'||k==='focus'){if(k==='band'){bandId=s;if(fixed.indexOf(s)>=0)seat=fixed.indexOf(s)}else focusId=s;const y=$('#bands').scrollTop;setup();$('#bands').scrollTop=y;return}
  if(k==='open')return act('open',{band:bandId,focus:focusId,seat,noSupport})
  if(k==='effects')return pop('场上效果与禁用',chips(v.ban,'red')+v.effects.map(x=>'<h3>'+esc(x.name)+'</h3><p>'+clean(x.desc)+'</p>').join(''))
- if(k==='history')return pop('逐轮复盘','<p>每席显示开战层 → 战后层 / 战后生命。漏怪按座位顺序列出。</p>'+v.history.map(h=>'<div class="record"><b>R'+h.r+'　漏怪 '+(h.leaks?.join(' · ')||'—')+'</b><div class="split">'+h.values.map(([a,b,hp],i)=>'<p>'+(i?'AI '+i:'你')+'　'+a+' → '+(b??'—')+' / ♡ '+(hp??'—')+'</p>').join('')+'</div>'+'<details><summary>战斗增层与贡献</summary>'+h.combat.map(([dmg,heal,deaths,boss,coins,layers],i)=>'<p>'+(i?'AI '+i:'你')+'　实增 '+layers+' 层　伤害 '+dmg.toLocaleString()+'　首领 '+boss.toLocaleString()+'　治疗 '+heal.toLocaleString()+'　阵亡 '+deaths+'　金币 '+coins+'</p>').join('')+'</details>'+(h.aid?'搅拌机支援席位 '+(h.aid.to+1)+'，消耗 '+h.aid.cost+' 生命':'')+'</div>').join(''))
- if(k==='mate'){const p=v.team[i];return pop('席位 '+(p.seat+1)+' · '+esc(p.band)+' · '+esc(p.line),'<p>'+p.level+' 本　'+p.money+' 资金　'+p.layers+' 层</p>'+chips(p.bonds.map(x=>x.name+' '+x.count+' / '+x.layers+'层'))+p.board.map(x=>'<p>'+esc(x.name)+(x.golden?' ★':'')+'　('+x.row+','+x.col+') '+arrow[x.dir]+'　'+esc(x.items.map(q=>q.name).join('、'))+'</p>').join(''))}
+ if(k==='history')return pop('逐轮复盘','<p>显示你的开战层数、战后层数和生命。</p>'+v.history.map(h=>'<div class="record"><b>R'+h.r+'　漏怪 '+(h.leaks?.[0]??'—')+'</b><div class="split">'+h.values.slice(0,1).map(([a,b,hp],i)=>'<p>'+(i?'AI '+i:'你')+'　'+a+' → '+(b??'—')+' / ♡ '+(hp??'—')+'</p>').join('')+'</div>'+'<details><summary>战斗增层与贡献</summary>'+h.combat.slice(0,1).map(([dmg,heal,deaths,boss,coins,layers],i)=>'<p>'+(i?'AI '+i:'你')+'　实增 '+layers+' 层　伤害 '+dmg.toLocaleString()+'　首领 '+boss.toLocaleString()+'　治疗 '+heal.toLocaleString()+'　阵亡 '+deaths+'　金币 '+coins+'</p>').join('')+'</details>'+(h.aid?.to===0?'收到信仰搅拌机支援':'')+'</div>').join(''))
  if(k==='enemies')return pop('即将交战 · R'+v.round,'<p>防御与法抗显示基础值。点击敌人切换路线。</p>'+v.enemies.map((x,j)=>btn('route:'+j,esc(x.name)+' ×'+x.count+'　'+(x.approximate?'近似路径':x.fixed?'驻守':x.fly?'空中':'地面')+'　防御 '+(x.def??'—')+'　法抗 '+(x.res??'—')+'<p>'+esc(x.path.map(a=>'('+a.join(',')+')').join(' → '))+'</p>','option')).join(''))
  if(k==='route'||k==='allroutes'){const wasMap=!!modal.querySelector('.scene');route=k==='allroutes'||route===i?-1:i;modal.close();if(wasMap)return click('routes');render();return}
  if(k==='info'){
  const x=v.terrain.cells.find(t=>t.r===i&&t.c===Number(z))
  return pop(esc(x.device?.name||tileNames[x.kind]||x.kind),'<p>坐标 ('+x.r+','+x.c+')　'+(x.pass?'地面可通行':'地面无法通行')+'　不可部署</p><p>'+clean(x.device?.desc)+'</p>')
  }
- if(k==='squad')return pop('小队与盟约',side())
+ if(k==='bonds')return pop('我的盟约',side())
  if(k==='full'){
  if(document.fullscreenElement){await document.exitFullscreen();return}
  try{await document.documentElement.requestFullscreen();await screen.orientation?.lock?.('landscape')}catch{toast('浏览器限制自动旋转，请横放设备并打开屏幕旋转')}
@@ -260,41 +278,49 @@ window.nativeFail=()=>{simple=true;render();toast('原生界面加载失败，�
 function nativeView(){
  const frame=$('#native')
  if(!frame){
-   app.innerHTML='<section class="nativewrap"><div id="aux"></div><iframe id="native" title="部署界面" src="./native/index.html?render=fallback&layout=042a" allow="fullscreen"></iframe><div class="waitart">正在载入静态棋盘…</div><div class="rotate"><h2>请横屏部署</h2>'+btn('full','横向全屏','primary')+btn('archive','返回记录')+'</div></section>'
+   app.innerHTML='<section class="nativewrap"><div id="aux"></div><iframe id="native" title="部署界面" src="./native/index.html?render=fallback&layout=lab22" allow="fullscreen"></iframe><div class="waitart">正在载入静态棋盘…</div><div class="rotate"><h2>请横屏部署</h2>'+btn('full','横向全屏','primary')+btn('archive','返回记录')+'</div></section>'
  }else frame.contentWindow.syncLab?.(d.native)
  const ready=v.phase==='prep'
- $('#aux').innerHTML='<div class="row">'+btn('archive','‹ 记录')+'<span>'+esc(v.terrain.name)+'</span>'+(ready?btn('enemies','来敌')+btn('paths',overlay?'隐藏路线':'显示路线')+btn('simple','分路分析'):'')+btn('history','战报')+'</div><div class="row">'+btn('steps','↶ 回退 '+d.steps.length)+btn('reason','批注')+(ready?btn('auto','托管'):'')+btn('submit','导出')+btn('full','⛶')+'</div>'
- setTimeout(drawPaths,90)
+ $('#aux').innerHTML='<div class="row">'+btn('archive','‹ 记录')+'<span>'+esc(v.terrain.name)+'</span>'+(ready?btn('enemies','来敌')+btn('paths',overlay?'隐藏路线':'显示路线')+btn('simple','分路分析'):'')+btn('history','战报')+'</div><div class="row">'+btn('steps','↶ 回退 '+d.steps.length)+'<button data-upload data-k=syncSettings>数据设置</button>'+btn('reason','批注')+(ready?btn('auto','托管'):'')+btn('submit','导出')+btn('full','⛶')+'</div>'
+ syncLabels();setTimeout(drawPaths,90)
 }
 window.refitBattle=drawPaths
 function drawPaths(){
  const doc=$('#native')?.contentDocument
  if(!doc||!v?.terrain)return
- doc.getElementById('labPaths')?.remove()
- const b=$('[data-k=paths]');if(b)b.textContent=overlay?'隐藏路线':'显示路线'
- const terrain=v.terrain
- for(const x of terrain.cells){
-   const el=doc.querySelector('[data-row="'+x.br+'"][data-col="'+x.bc+'"]')
-   if(el){
-     const dev=x.device?.role,base={fence_bound:'fence',duel_grassland:'duelGrass',speedup:'road',forbidden:'forbid'}[x.kind]||x.kind
-     el.dataset.structure=dev||x.kind
-     el.dataset.art=dev==='crate'||dev==='mound'?'crateTop':dev==='platform'?'platformTop':x.deploy==='ranged'?'wall':base
-     el.dataset.deploy=x.deploy||'none'
-     el.title=(x.device?.name||tileNames[x.kind]||x.kind)+' · '+(x.deploy==='melee'?'地面':x.deploy==='ranged'?'高台':'不可部署')+' · '+(x.pass?'可通行':'不通行')
-   }
+ const b=$('[data-k=paths]');if(b){b.textContent=overlay?'隐藏路线':'显示路线';b.setAttribute('aria-pressed',String(overlay))}
+ const board=doc.querySelector('.ff-board--prep:not(.ff-board--pen)')
+ const clear=()=>doc.getElementById('labPaths')?.remove()
+ if(!board||v.phase!=='prep'){clear();return}
+ const {cells,field}=v.terrain
+ const byCell=new Map(cells.map(x=>[x.br+','+x.bc,x]))
+ const tiles=[...board.querySelectorAll('.ff-tile[data-drop=board]')]
+ let r0=Infinity,r1=-Infinity,c0=Infinity,c1=-Infinity
+ for(const tile of tiles){
+   const r=+tile.dataset.row,c=+tile.dataset.col,x=byCell.get(r+','+c)
+   if(!x)continue
+   r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,c);c1=Math.max(c1,c)
+   const role=x.device?.role,deploy=x.deploy||'none'
+   const art=role==='crate'||role==='mound'?'crateTop':role==='platform'?'platformTop':
+     x.kind==='start'||x.kind==='end'||x.kind==='infection'?x.kind:deploy==='ranged'?'wall':
+     x.kind==='forbidden'?'forbid':x.kind==='fence_bound'?'fence':x.kind==='speedup'?'road':
+     x.kind==='wall'?'rock':x.kind==='duel_grassland'?'duelGrass':x.kind
+   tile.dataset.structure=role||x.kind
+   tile.dataset.art=art
+   tile.dataset.deploy=deploy
+   tile.dataset.ground=x.pass?'path':'block'
+   const name=x.device?.name||(deploy==='ranged'?'高台':tileNames[x.kind]||x.kind)
+   tile.title=name+' · '+(deploy==='melee'?'地面':deploy==='ranged'?'高台':'不可部署')+' · '+(x.pass?'可通行':'不通行')+' ('+r+','+c+')'
  }
- if(!overlay||v.phase!=='prep'||doc.querySelector('.ff-board--pen,.modal-mask,.detail-panel,.gm.is-deploy-partial,.modal,.gm__drawer'))return
- const a=doc.querySelector('[data-drop="board"][data-row="9"][data-col="2"]'),z=doc.querySelector('[data-drop="board"][data-row="12"][data-col="10"]')
- if(!a||!z)return
- const first=a.getBoundingClientRect(),last=z.getBoundingClientRect()
- const dx=(last.x-first.x)/8,dy=(first.y-last.y)/3
- if(Math.abs(dx)<1||dy<1)return
- const {rect,field}=v.terrain
- const right=field==='bossR'
- const x=first.x+first.width/2-2*Math.abs(dx),y=first.y+first.height/2-3*dy
- const el=doc.createElement('div')
- el.id='labPaths';el.style.cssText='pointer-events:none;position:fixed;z-index:2;opacity:.66;left:'+x+'px;top:'+(y-dy/2)+'px;overflow:hidden;width:'+(11*Math.abs(dx))+'px;height:'+(4*dy)+'px;transform:translateX('+(-Math.abs(dx)/2)+'px)'
- el.innerHTML='<svg width="100%" height="100%" viewBox="0 0 1100 400" preserveAspectRatio="none">'+lanes().map((l,j)=>arrows({...l,path:l.path.map(([r,c])=>[field==='normal'?r:r+7,right?20-c:c])},j,{r1:12,c0:0},true)).join('')+'</svg>'
- doc.body.append(el)
+ if(!overlay||!tiles.length||!Number.isFinite(r1)||doc.querySelector('.modal-mask,.gm.is-deploy-partial,.gm__drawer,.spov,.ff-board--pen')){clear();return}
+ const w=c1-c0+1,h=r1-r0+1
+ const pivot=cells[0]
+ const point=([r,c])=>[pivot.br+r-pivot.r,pivot.bc+(field==='bossR'?pivot.c-c:c-pivot.c)]
+ const markup='<svg width="100%" height="100%" viewBox="0 0 '+w*100+' '+h*100+'" preserveAspectRatio="none">'+lanes().filter(l=>l.path.length).map((l,j)=>arrows({...l,path:l.path.map(point)},j,{r1,c0},true)).join('')+'</svg>'
+ let layer=doc.getElementById('labPaths')
+ if(layer?.parentElement!==board){clear();layer=doc.createElement('div');layer.id='labPaths';layer.setAttribute('aria-hidden','true');board.append(layer)}
+ layer.style.width='calc(var(--tile) * '+w+')'
+ layer.style.height='calc(var(--tile) * '+h+')'
+ if(layer._content!==markup){layer._content=markup;layer.innerHTML=markup}
 }
 window.addEventListener('resize',()=>setTimeout(drawPaths,150))

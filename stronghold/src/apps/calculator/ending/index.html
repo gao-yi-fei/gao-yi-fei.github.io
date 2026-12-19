@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <title>结局站位计算器 · 卫戍协议</title>
+ <link rel="stylesheet" href="./style.css?v=22">
+</head>
+<body>
+<header><div><a href="../">‹　返回演练</a><span>卫戍协议</span><strong>结局站位计算器</strong><small>V3.1.1　/　四人深渊</small></div></header>
+<main>
+ <section class="bar" id="load">
+  <label for="games">本机存档</label><select id="games"><option value="">选择已完成的演练</option></select>
+  <button id="choose">导入演练 JSON</button><input id="file" type="file" accept="application/json,.json" hidden>
+  <select aria-label="结局回合" id="round" disabled><option>第 15 回合</option></select><button class="primary" id="read" disabled>读取战场</button>
+ </section>
+ <div class="line"><span id="message" role="status" aria-live="polite">文件只在本机计算，不上传。可直接拖入浏览器版演练 JSON。</span><button hidden id="reset">更换存档</button></div>
+ <section id="intro">
+  <div><div class="eyebrow">FINAL ASSAULT　/　14 + 15</div><h1>同一局，换个站位再打。</h1>
+   <p>保留发牌、干员和装备，重放你开战前的每一步。两座战场同步结算，比较击杀时间、队伍生命与叠层。</p>
+   <button class="primary" id="browse">选择演练文件　→</button>
+  </div>
+  <svg viewBox="0 0 420 250" role="img" aria-label="换位示意图">
+   <defs><pattern id="g" width="50" height="50" patternUnits="userSpaceOnUse"><rect x="2" y="2" width="46" height="46" fill="#182b2e" stroke="#355054"/></pattern></defs>
+   <g transform="translate(53 23)"><rect width="350" height="200" fill="url(#g)"/>
+    <path d="M0 75H125L175 125H350M0 175H75L125 125H350" fill="none" stroke="#4e7272" stroke-width="3"/>
+    <path d="M75 125V25H225V75" fill="none" stroke="#8cf4d4" stroke-dasharray="6 5" stroke-width="2"/>
+    <g fill="#86ecd0"><path d="M225 96L206 57H244Z"/><path d="M146 75L107 56V94Z"/><path d="M175 104L194 143H156Z"/></g>
+    <path d="M75 106L94 144H56Z" fill="none" stroke="#8cf4d4" stroke-dasharray="5 3" stroke-width="2"/>
+    <path d="M303 103H347V147H303Z" fill="#853d30" stroke="#f59577"/><path d="M335 115L315 135M315 115L335 135" stroke="#ffbf98" stroke-width="4"/>
+    <rect x="253" y="3" width="44" height="44" fill="#566e79"/><path d="M262 34L275 20L288 34" fill="none" stroke="#c4e3e5" stroke-width="3"/>
+   </g>
+  </svg>
+ </section>
+ <section id="workspace" hidden>
+  <div class="heading"><h1 id="title"></h1><p id="seed"></p></div>
+  <div class="layout">
+   <div class="panel">
+    <div class="heading"><h2>部署范围</h2><div id="compare"><button data-layer="origin" class="active">原站位</button><button data-layer="best" disabled>候选站位</button></div></div>
+    <div id="board"></div>
+    <div class="legend"><span>▰　地面</span><span>⌃　高台</span><span>◆　允许落点</span><span>×　锁定</span></div>
+    <div id="pieces"></div>
+    <div id="editor"></div>
+   </div>
+   <aside class="panel" id="config">
+    <div class="heading"><h2>计算设置</h2><span id="free"></span></div>
+    <div id="presets"><button data-set="all">全阵自由</button><button data-set="turns">只调朝向</button><button data-set="single">仅此人</button><button data-set="pin">全员锁定</button></div>
+    <label>优先目标<select id="goal"><option value="speed">最快击杀</option><option value="safe">保留队伍生命</option><option value="layers">玩家战后层数</option></select></label>
+    <label>搜索方式<select id="mode"><option value="fast">限量搜索</option><option value="all">穷举所选范围</option></select></label>
+    <label id="cap">候选上限<input type="number" min="1" max="999999" value="48" id="budget"></label>
+    <label>并行线程<input type="number" min="1" max="12" value="2" id="threads"></label>
+    <label class="verify"><input type="checkbox" id="strict"> 每个候选都从种子重放</label>
+    <p>先争取通关。第 14 回合还会优先解锁隐秘核心。默认复用开战快照，第一名另从种子复核。</p>
+    <div class="total">范围内的布局总数<b id="count"></b></div>
+    <div id="controls"><button class="primary" id="run">开始计算</button><button id="pause" hidden>暂停</button><button id="finish" hidden>结束并复核</button><button id="cancel" hidden>停止</button></div>
+    <progress id="progress" value="0" max="100"></progress><p id="speed"></p>
+   </aside>
+  </div>
+  <section id="report" class="panel"><div class="heading"><h2 id="resultTitle">原局战报</h2><div><button id="export" disabled>下载复核演练</button><button id="audit" disabled>计算报告</button></div></div>
+   <div id="rows"></div><div id="actions"></div></section>
+ </section>
+ <details><summary>计算口径和证明范围</summary><p>仅计算有效分支中的第 14 或 15 回合。支持手动开战和可直接开战的部署存档。两个回合分别计算，不把第 14 回合的胜利当成隐秘核心通关。第 14 回合导出后可以继续运营。</p>
+ <p>锁定出战名单、装备、召唤物及携带召唤物的干员。可调整其他干员及其朝向。选中干员后点棋盘切换允许落点，已占用的格子需允许原占用者挪走。行号由下到上，列号由左到右。中间换位可借空格。</p>
+ <p>未击杀时优先压低首领剩余生命。速杀按两战场中较晚结束的帧数比较，再按队伍生命、全队阵亡、个人阵亡和层数排序。稳通优先生命和阵亡，叠层优先个人结算层数。每秒 30 个模拟帧。</p>
+ <p>仅当计数相符、无跳过或错误并且第一名独立复核通过时，才显示范围内最优。只对当前版本、种子、所选回合和限定布局负责，试算的击杀比例不代表真实胜率。停止或关闭页面会终止本机工作线程。</p></details>
+</main><script type="module" src="ui.js?v=22"></script></body></html>

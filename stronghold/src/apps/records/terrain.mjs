@@ -49,8 +49,6 @@ export function terrain(m,p){
    }
    return {path,fly,hover,fixed,patrol:!!patrol,approximate}
  }
- const mate=m.bossMateView(p)
- const allies=(mate?.units||[]).filter(x=>x.area==='board'||x.area==null).map(x=>({r:x.y,c:x.x,name:x.name,dir:x.dir}))
  const marks=m.prepMapChars(p).map(x=>{const [r,c]=fieldTile(field,x.y,x.x);return {r,c,name:x.name}})
- return {route,info:{rect,field,name:stage.name,effects,cells,allies,marks}}
+ return {route,info:{rect,field,name:stage.name,effects,cells,marks}}
 }

@@ -34,14 +34,44 @@ let main=str('public/main.js').replace(/async function api\(b\)\{[\s\S]*?(?=func
 .replace(" if(k==='view')"," if(k==='savefile')return api({op:'export',id:s})\n if(k==='view')")
 .replace("btn('view:'+g.id,g.status","btn('savefile:'+g.id,'导出')+btn('view:'+g.id,g.status")
 if(/start\(token\)|邀请码|邀请|等待邀请|__INVITE_DIGEST__|sp-invite-v1|const token=/.test(main)||!main.includes("btn('restore'")||!main.includes("btn('share'"))throw Error('Invalid public shell')
-put('main.js',main)
+main=main.replace('浏览器本地存档','数据与存档')
+ .replace('链接公开，打开即可演练。存档只保存在当前浏览器。可在「我的记录」导入或导出演练。</p>','可在「我的记录」导入或导出本地存档。</p>${sampleChoice()}')
+ .replace('接管固定席时，铃兰补位。</p>','接管固定席时，铃兰补位。</p>${d.canSample?sampleChoice():""}')
+ .replace(" if(k==='share')", " if(k==='syncSettings')return pop('数据设置',sampleChoice()+'<p>关闭后将清空本机待上传队列。重新开启对新演练生效。</p>')\n if(k==='share')")
+ .replace("btn('reason','批注')", "'<button data-upload data-k=syncSettings>数据设置</button>'+btn('reason','批注')")
+ .replace(' setTimeout(drawPaths,90)',' syncLabels();setTimeout(drawPaths,90)')
+ .replace('导出的文件不会自动发送。','启用上传时，新演练每战结束自动回传种子、操作、回退和战况。批注、手录及导入档不上传。')
+put('main.js',main.replace('layout=042a','layout=lab22'))
 put('map.js',str('public/map.js'))
 put('worker.js',str('web-port/worker.js'))
-put('style.css',str('public/style.css'))
-put('index.html',str('public/index.html').replaceAll('="/','="./').replace('src="./main.js"','src="./main.js?v=public1"').replace('<head>','<head><meta name="referrer" content="no-referrer">').replace('正在连接模拟引擎…','正在加载演练…').replace('</footer>','　<a style="color:inherit" href="./SOURCES.md">源码与许可</a></footer>').replace('实战投稿','实战手录'))
-put('native/index.html',str('runtime/v042/index.html').replaceAll('/native/','./').replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="referrer" content="no-referrer"><script src="./bridge.js"></script>'))
+put('collection.js',str('web-port/collection.js'))
+put('style.css',str('public/style.css')+`
+.end-link{display:flex;align-items:center;padding:0 12px;font-size:14px;color:#94e6d5;text-decoration:none;white-space:nowrap}.end-link:hover{color:white;background:#1b3530}
+@media(max-width:720px){.end-link{font-size:12px;padding:0 5px}}
+.lab-option{display:flex;align-items:center;gap:8px;cursor:pointer;color:#9aeed8;font-size:14px;font-weight:600;margin:8px 0}
+.lab-option input{margin:0;flex:0 0 17px;width:17px;height:17px;accent-color:#69dcba}
+p.sample-info{font-size:13px;line-height:1.55;max-width:65ch;color:#b6c3c0;margin:3px 0 8px}
+.intro>.row{flex-wrap:nowrap}
+.intro .row button{white-space:nowrap}
+#aux [data-upload]{color:#80d8bf;font-size:12px}
+#aux [data-k=paths][aria-pressed=true]{background:#1e3732;color:#86f3cf}
+#aux .row{flex-wrap:nowrap}
+@media(max-width:1020px){#aux .row{gap:0}#aux button{font-size:11px}#aux .row span{display:none}.intro{flex-wrap:wrap}}
+@media(max-width:740px){#aux button{padding:1px 3px}#aux [data-upload]{font-size:10px}}
+.scene .cell .operator{z-index:4}.scene .cell:has(.operator){z-index:3}
+`)
+put('index.html',str('public/index.html').replace('</nav>','<a class="end-link" href="./end/">结局站位</a></nav>').replaceAll('="/','="./').replace('src="./main.js"','src="./main.js?v=lab22"').replace('src="./map.js"','src="./map.js?v=lab22"').replace('href="./style.css"','href="./style.css?v=lab22"').replace('<head>','<head><link rel="preconnect" href="https://raw.githubusercontent.com"><link rel="preconnect" href="https://cdn.jsdelivr.net"><meta name="referrer" content="no-referrer">').replace('正在连接模拟引擎…','正在加载演练…').replace('</footer>','　<a style="color:inherit" href="./SOURCES.md">源码与许可</a></footer>').replace('实战投稿','实战手录'))
+put('native/index.html',str('runtime/v042/index.html').replaceAll('/native/','./').replaceAll('v=042a','v=lab22').replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="referrer" content="no-referrer"><script src="./bridge.js?v=lab22"></script>'))
 put('native/bridge.js',str('web-port/bridge.js'))
+put('native/pictures.js',str('web-port/pictures.js'))
 put('native/client.js',str('runtime/v042/client.js').replace(/\w+\(\)\.catch\(\w+=>console.warn\("2d materials".*?;\s*$/,''))
-put('native/client.css',str('runtime/v042/client.css').replace(/url\(['"]?\/(fonts|assets)\/[^)]*\)/g,'none')+'\n.ff-piece.showFallback::after{content:attr(title);font-size:.12rem;background:#162637;color:white;position:absolute;inset:0;display:grid;place-items:center}.ff-board .ff-tile[data-art=wall]{background:#646e73}.ff-tile[data-art=infection]{box-shadow:inset 0 0 0 2px #f49e38}.ff-tile[data-art=forbid]{background:repeating-linear-gradient(45deg,#313940 0 4px,#565e60 4px 6px)}')
+put('native/client.css',str('runtime/v042/client.css').replace(/url\(['"]?\/(fonts|assets)\/[^)]*\)/g,'none'))
 for(const n of ['LICENSE','NOTICE.md','THIRD-PARTY-NOTICES.md'])put(n,str(root+'/'+n))
 
+
+mkdirSync(dir+'end',{recursive:true})
+put('end-worker.js',str('web-port/end-worker.js'))
+for(const k of ['engine.mjs','jobs.mjs','space.mjs','pool.mjs','ui.mjs','index.html','style.css']){
+ const code=str('../calculator/ending/'+k)
+ put('end/'+k.replace('.mjs','.js'),code.replaceAll(".mjs'",".js?v=22'"))
+}

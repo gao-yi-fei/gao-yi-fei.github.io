@@ -41,7 +41,7 @@ function arrows(lane,n,rect,lit){
  const [x,y]=pts[0]
  return `<g opacity="${lit?1:.14}" stroke="${color}" fill="none" transform="translate(0 ${n%2?7:-6})">
  <polyline points="${points}" stroke="#11191b" stroke-width="7" opacity=".55"/><polyline points="${points}" stroke-width="3.7" stroke-linejoin="round" stroke-dasharray="${fly?'11 7':'none'}"/>${arrows}
- ${lane.fixed?'<circle cx="'+x+'" cy="'+y+'" r="36" stroke-width="4"/>':'<circle class="flow" r="5" stroke-width="2" fill="#fff"><animateMotion dur="'+Math.max(4,pts.length*.52)+'s" repeatCount="indefinite" path="M'+points.replaceAll(' ',' L')+'"/></circle>'}
+ ${lane.fixed?'<circle cx="'+x+'" cy="'+y+'" r="36" stroke-width="4"/>':''}
  <g transform="translate(${x+22},${y+(n%2?21:-21)})"><circle r="15" fill="#171e22" stroke-width="2"/><text y="7" text-anchor="middle" font-size="20" font-weight="900" stroke="none" fill="${color}">${String.fromCharCode(n+65)}</text></g></g>`
 }
 function board(){
@@ -51,7 +51,7 @@ function board(){
  const symbols={infection:'✷',mire:'≋',speedup:'»',duel_grassland:'♧',telout:'◉',telin:'◎',start:'◀',end:'◈'}
  const cells=t.cells.map(x=>{
    const {r,c,br,bc,kind,device,deploy}=x
-   const u=p.board.find(z=>z.row===br&&z.col===bc),ally=t.allies.find(z=>z.r===r&&z.c===c),mark=t.marks.find(z=>z.r===r&&z.c===c)
+   const u=p.board.find(z=>z.row===br&&z.col===bc),mark=t.marks.find(z=>z.r===r&&z.c===c)
    const covered=q?.range?.includes(br+','+bc)
    const valid=q&&deploy&&!(q.pos==='melee'&&deploy!=='melee'||q.pos==='high'&&deploy!=='ranged')
    const name=device?.name||tileNames[kind]||kind
@@ -62,7 +62,7 @@ function board(){
    return `<button class="${cls}" title="${u?title(u)+'　':''}${esc(info)}" data-k="${k}" ${u?'data-uid="'+u.uid+'" draggable="true"':''}>
    <span class="surface"></span>${device?.role==='crate'||device?.role==='mound'?'<span class="box"></span>':''}
    ${symbols[kind]?'<span class="tilemark">'+(kind==='start'&&c<width/2?'▶':symbols[kind])+'</span>':''}
-   ${mark||ally?'<span class="allele">'+esc(ally?.name||(mark.name.includes('医疗')?'✚ 医疗':mark.name))+'</span>':''}
+   ${mark?'<span class="allele">'+esc((mark.name.includes('医疗')?'✚ 医疗':mark.name))+'</span>':''}
    ${u?`<span class="operator">${icon(u)}<b>${u.golden?'★':''}${esc(u.name)}</b><em class="facing ${direction}">${arrow[direction]||''}</em>${u.items.length?'<small>◆'+u.items.length+'</small>':''}</span>`:''}
    </button>`
  }).join('')

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {sharing,finished} from './collection.js?v=lab22'
 const channel='stronghold-v311-1'
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('')
 const hash=async b=>hex(await crypto.subtle.digest('SHA-256',b))
@@ -7,7 +8,7 @@ const fetchJSON=async url=>{const r=await fetch(url);if(!r.ok)throw Error('载�
 let game,loaded,active,db
 const source='sganggs/Stronghold-Protocol'
 const root='/data/versions/act3autochess-v3_1_1/'
-async function tables(){
+async function tables(planner=false){
  const sums=await fetchJSON('./manifest.json')
  const cache=await globalThis.caches?.open(channel).catch(()=>null)
  let done=0
@@ -39,9 +40,11 @@ async function tables(){
   postMessage({progress:'正在核对规则表 '+(++done)+' / 16'})
  }))
  self.__rules=data
- game=(await import('./engine.js')).game
- postMessage({tables:data})
+ game=(await import('./engine.js?v=lab22')).game
+ if(!planner)postMessage({tables:data})
+ return game
 }
+export const loadPlanner=()=>tables(true)
 function req(r){return new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function init(){
  if(db)return
@@ -90,6 +93,7 @@ function readReplay(text){
  if((path.at(-1)||0)!==x.head)throw Error('演练分支终点不匹配')
  return {id:id(),seed:x.seed,source:x.source,version:x.version,release:x.release,log:x.log,head:x.head,rev:x.log.length,status:'draft',imported:true,note:typeof x.note==='string'?x.note.slice(0,2000):''}
 }
+function downloadRecord(r){const {sampleKey,allowSample,...download}=r;return download}
 async function run(b){
  await init()
  if(b.op==='list')return {games:await entries('list'),reports:await entries('reports')}
@@ -99,16 +103,16 @@ async function run(b){
   return {download:obj}
  }
  const restoring=b.op==='restore'
- let r=restoring?readReplay(b.text):b.op==='new'?{id:id(),seed:Number(b.seed||0)||crypto.getRandomValues(new Uint32Array(1))[0]%2147483647+1,log:[],rev:0,status:'draft',head:0,source:'browser-v1',version:'act3autochess@V3_1_1',release:'0.4.2'}:await read('games',b.id)
+ let r=restoring?readReplay(b.text):b.op==='new'?{id:id(),seed:Number(b.seed||0)||crypto.getRandomValues(new Uint32Array(1))[0]%2147483647+1,log:[],rev:0,status:'draft',head:0,allowSample:true,source:'browser-v1',version:'act3autochess@V3_1_1',release:'0.4.2'}:await read('games',b.id)
  if(!r||!Number.isInteger(r.seed)||r.seed<1||r.seed>2147483647)throw Error('请检查存档和种子')
- if(b.op==='export')return {download:r}
+ if(b.op==='export')return {download:downloadRecord(r)}
  const original=b.op==='new'||restoring?undefined:r.rev
  if(!restoring&&!['new','view'].includes(b.op)&&r.rev!==b.rev)throw Error('记录已更新，请从我的记录重新打开')
  if(b.op==='submit'){
   r.note=String(b.note||'').slice(0,2000)
   r.rev++;r.stamp=Date.now()
   await save(r,original)
-  return {download:r}
+  return {download:downloadRecord(r)}
  }
  if(!game)await(loaded??=tables().catch(e=>{loaded=null;throw e}))
  let path=branch(r)
@@ -118,7 +122,7 @@ async function run(b){
   path=path.slice(0,b.step);r.head=path.at(-1)?.n||0
  }
  if(active?.id!==r.id||active.head!==r.head){
-  const g=game(r.seed)
+  const g=game(r.seed,{light:true})
   for(const e of path){
    const battle=restoring&&['fight','auto'].includes(e.a.t)
    if(battle)postMessage({progress:'正在本机复盘第 '+e.r+' 回合…'})
@@ -134,6 +138,7 @@ async function run(b){
  const g=active.g
  if(b.op==='act'){
   const before=g.view(),a=b.a
+  if(a.t==='open'&&r.allowSample&&!r.imported){r.sampleKey=b.share?id():null}
   if(a.t==='open')Object.assign(a,{supportPolicy:'targeted',kitProfile:'community-v1',itemRules:r.version+'/items-v1'})
   if(['fight','auto'].includes(a.t))a.bountyFirst=true
   g.act(a)
@@ -149,7 +154,8 @@ async function run(b){
   r.label=(r.imported?'导入 · ':'')+(view.team?.[0].band||'准备中')+' · R'+view.round+(view.phase==='end'?' · 已结算':'')
   r.result={phase:view.phase,bosses:view.bosses,outcome:view.outcome}
   await save(r,original)
+  if(b.op==='act'&&['fight','auto'].includes(b.a?.t))await finished(r)
  }
- return {id:r.id,rev:r.rev,view,native:g.native(),status:r.status,steps:path.map(({r,a,subject})=>[r,a.t,subject,a.to?.row,a.to?.col])}
+ return {sample:!!r.sampleKey,canSample:!!r.allowSample,id:r.id,rev:r.rev,view,native:g.native(),status:r.status,steps:path.map(({r,a,subject})=>[r,a.t,subject,a.to?.row,a.to?.col])}
 }
-self.onmessage=async({data:b})=>{try{postMessage({ok:await run(b)})}catch(e){active=null;console.error(e);postMessage({error:e.message})}}
+self.onmessage=async({data:b})=>{if(b.op==='sync'){await sharing(b.enabled).catch(()=>postMessage({sync:'待重试'}));return}try{postMessage({ok:await run(b)})}catch(e){active=null;console.error(e);postMessage({error:e.message})}}

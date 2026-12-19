@@ -7,7 +7,7 @@ function substitute(s,pattern,repl){
  return changed
 }
 function geometry(s){
- s=substitute(s,'<span>${[...pieceName(p)][0]}</span>','<span class="lab-unit-name">${pieceName(p)}</span>')
+ s=substitute(s,'${src ? html`<img src=${src} alt="" draggable=${false} />` : html`<span>${[...pieceName(p)][0]}</span>`}','<span class="lab-unit-name">${pieceName(p)}</span>${src ? html`<img src=${src} alt="" draggable=${false} />` : null}')
  const layout=`    if(prep && st.camera!=='pen'){
       const nrows=r.r1-r.r0+1
       const topLine=Math.max(1.7*rem,h*.182)
@@ -37,6 +37,16 @@ function geometry(s){
  return s
 }
 function lean(s){
+ // Remove all teammate flyouts and subscriptions at bundle time, keeping personal bonds.
+ s=substitute(s,/^  const peek = useStore[^\n]+/m,'')
+ s=substitute(s,/  const badgeBase = usePrefabPack[\s\S]*?const teamBadges =[^\n]+/,'')
+ s=substitute(s,/  const watchPlayer = useCallback[\s\S]*?(?=  const watchField = useCallback)/,'')
+ s=substitute(s,/  const flyBonds = Object.fromEntries[\s\S]*?(?=  const popupNav =)/,'')
+ s=substitute(s,', players: pub?.players, seatBonds: flyBonds','')
+ s=substitute(s,/  const flyOps = mergeFlyOps[^\n]+\n  const watchingNow =[^\n]+/,'')
+ s=substitute(s,/      <\$\{TeamPanel\}[\s\S]*?badges=\$\{teamBadges\} \/>/,'')
+ s=substitute(s,/      \$\{watchingOther && !combat \? html`<div class="gm__watching"[\s\S]*?<\/div>` : null\}/,'')
+
  s=substitute(s,/^  useEffect\(\(\) => \{ (?:if \(gd\.ready\) )?preload(?:Boot|Downed|Popup|BossPlate|TurnPopup)Art\(\); \}, \[.*\]\);$/gm,'')
  s=substitute(s,/      <div class="gm__corner">[\s\S]*?\n      <\/div>/,'      <div class="gm__corner" hidden></div>')
  s=substitute(s,/    <\$\{SettingsModal\} open=[^\n]+/,'')
@@ -54,12 +64,6 @@ export function adaptClient(b){
    s=substitute(s,/^          <.*LpTower.*size="lg".*\n +note=.*$/m,line=>'          ${!boss&&priv?.labLayers!=null?html`<span class="lab-layers">激活层数 <b class="num">${priv.labLayers}</b></span>`:html`'+line+'`}')
    return substitute(s,/^    \$\{Number\.isFinite\(total\).*readywrap__count.*$/m,
   '    <span class="lab-available">剩余可部署 <b class="num">${Math.max(0,(priv?.deployCap??8)-(priv?.deployCount??0))}</b></span>')
- })
- alter(/ui[\\/]teamPanel\.js$/,s=>{
-   s=substitute(s,/^          <.*PlayerAvatar.*$/m,line=>line+'\n          <span class="lab-lp" data-danger=${lp.lp<=5} aria-label="生命值"><span aria-hidden="true">♥</span> ${lp.lp??"–"}</span>')
-   s=substitute(s,/^            <.*LpTower.*\n +tip=.*$/m,'')
-   s=substitute(s,/^          <span class="team__seat num">.*$/m,'          <span class="team__seat num">${self?"你":"AI"+(p.seat+1)}</span>')
-   return s
  })
  // No peer, room session, heartbeat, browser battle worker or battle download.
  // GameScreen has a native non-client-combat path when battleRunner is null.

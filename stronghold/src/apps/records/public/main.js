@@ -90,10 +90,8 @@ function shop(){
 }
 function side(){
  const p=v.team[0],last=v.history.at(-1)
- return `<aside><section class="panel"><div class="bar"><h3>协作小队</h3><small>${v.team.filter(x=>x.alive).length} / 4 存活</small></div>
- ${v.team.map((x,i)=>`<button class="mate" data-k="mate:${i}"><div class="bar"><b>${i?'AI '+i:'你'}　${esc(x.band)}</b><small>${x.layers} 层 ↗</small></div><div class="bar"><span>${esc(x.line)} · ${x.level} 本</span><span>${x.alive?'♡ '+x.lp:'出局'}</span></div><div class="hp"><div style="width:${Math.min(100,100*Math.max(0,x.lp)/x.max)}%"></div></div></button>`).join('')}</section>
- <section class="panel"><h3>当前盟约</h3><div class="row">${p.bonds.map(x=>'<span class="chip '+(x.active?'live':'')+'">'+esc(x.name)+' '+x.count+' · '+x.layers+' 层</span>').join('')||'<p>部署后显示盟约与层数</p>'}</div><p>${clean(v.command?.desc)}</p>${v.command?.usable?btn('command','发动指挥 · '+v.command.currentCost,'active'):''} ${btn('effects','效果与禁用')}</section>
- ${last?`<section class="panel"><h3>R${last.r} 战报</h3><p>漏怪 ${last.leaks?.[0]??'—'}　层数 ${last.values[0][0]} → ${last.values[0][1]??'—'}<br>全队合计 ${last.frames?.reduce((n,f)=>n+f.frames,0)} 帧</p>${btn('history','逐轮复盘 ↗')}</section>`:''}</aside>`
+ return `<aside> <section class="panel"><h3>当前盟约</h3><div class="row">${p.bonds.map(x=>'<span class="chip '+(x.active?'live':'')+'">'+esc(x.name)+' '+x.count+' · '+x.layers+' 层</span>').join('')||'<p>部署后显示盟约与层数</p>'}</div><p>${clean(v.command?.desc)}</p>${v.command?.usable?btn('command','发动指挥 · '+v.command.currentCost,'active'):''} ${btn('effects','效果与禁用')}</section>
+ ${last?`<section class="panel"><h3>R${last.r} 战报</h3><p>漏怪 ${last.leaks?.[0]??'—'}　层数 ${last.values[0][0]} → ${last.values[0][1]??'—'}<br>战斗用时 ${Math.max(...last.frames.map(f=>f.frames))} 帧</p>${btn('history','逐轮复盘 ↗')}</section>`:''}</aside>`
 }
 function render(){
  if(v.phase==='draft'&&d.native)simple=false
@@ -108,7 +106,7 @@ function render(){
  ${options.length?'<section class="panel"><h3>选择一项</h3>'+options.map((c,i)=>btn('choice:'+i,esc(c.name||'选项 '+(i+1))+'<p>'+clean(c.desc)+'</p>','option')).join('')+'</section>':''}
  ${end?'<section class="panel"><h2>'+(v.outcome?.hiddenCleared?'隐秘核心通关':v.outcome?.victory?'通关':'未通关')+'</h2>'+v.bosses.map(b=>'<p>'+esc(b.name)+'　剩余 '+Math.ceil(b.left).toLocaleString()+' / '+b.hp.toLocaleString()+'　门槛统计 '+b.gate+' 层</p>').join('')+'<div class="row">'+btn('history','逐轮复盘')+btn('submit',locked?'已提交':'提交这局','primary',locked)+btn('new','再开一局')+'</div></section>':''}
  ${draft?'':board()}${draft||end?'':shop()}
- ${!end&&!draft&&!locked?`<div class="bar panel action"><div class="row">${btn('full','⛶ 全屏')}${btn('squad','小队与盟约','squadbtn')}${v.command?.usable?btn('command','发动指挥'):''}</div><div class="row">${btn('auto','托管一回合')}${btn('fight','确认开战　 →','primary big',!v.canReady)}</div></div>`:''}</div>${side()}</div><div class="rotate"><h2>请横屏部署</h2><p>将设备横放，或使用横向全屏。</p>${btn('full','横向全屏','primary')}${btn('home','返回首页')}</div>`
+ ${!end&&!draft&&!locked?`<div class="bar panel action"><div class="row">${btn('full','⛶ 全屏')}${btn('bonds','我的盟约')}${v.command?.usable?btn('command','发动指挥'):''}</div><div class="row">${btn('auto','托管一回合')}${btn('fight','确认开战　 →','primary big',!v.canReady)}</div></div>`:''}</div>${side()}</div><div class="rotate"><h2>请横屏部署</h2><p>将设备横放，或使用横向全屏。</p>${btn('full','横向全屏','primary')}${btn('home','返回首页')}</div>`
 }
 function target(k,i,j){
  const q=piece(),p=v.team[0],to=k==='tile'?{area:'board',row:i,col:j}:{area:k,idx:i}
@@ -146,15 +144,14 @@ async function click(key){
  if(k==='band'||k==='focus'){if(k==='band'){bandId=s;if(fixed.indexOf(s)>=0)seat=fixed.indexOf(s)}else focusId=s;const y=$('#bands').scrollTop;setup();$('#bands').scrollTop=y;return}
  if(k==='open')return act('open',{band:bandId,focus:focusId,seat,noSupport})
  if(k==='effects')return pop('场上效果与禁用',chips(v.ban,'red')+v.effects.map(x=>'<h3>'+esc(x.name)+'</h3><p>'+clean(x.desc)+'</p>').join(''))
- if(k==='history')return pop('逐轮复盘','<p>每席显示开战层 → 战后层 / 战后生命。漏怪按座位顺序列出。</p>'+v.history.map(h=>'<div class="record"><b>R'+h.r+'　漏怪 '+(h.leaks?.join(' · ')||'—')+'</b><div class="split">'+h.values.map(([a,b,hp],i)=>'<p>'+(i?'AI '+i:'你')+'　'+a+' → '+(b??'—')+' / ♡ '+(hp??'—')+'</p>').join('')+'</div>'+'<details><summary>战斗增层与贡献</summary>'+h.combat.map(([dmg,heal,deaths,boss,coins,layers],i)=>'<p>'+(i?'AI '+i:'你')+'　实增 '+layers+' 层　伤害 '+dmg.toLocaleString()+'　首领 '+boss.toLocaleString()+'　治疗 '+heal.toLocaleString()+'　阵亡 '+deaths+'　金币 '+coins+'</p>').join('')+'</details>'+(h.aid?'搅拌机支援席位 '+(h.aid.to+1)+'，消耗 '+h.aid.cost+' 生命':'')+'</div>').join(''))
- if(k==='mate'){const p=v.team[i];return pop('席位 '+(p.seat+1)+' · '+esc(p.band)+' · '+esc(p.line),'<p>'+p.level+' 本　'+p.money+' 资金　'+p.layers+' 层</p>'+chips(p.bonds.map(x=>x.name+' '+x.count+' / '+x.layers+'层'))+p.board.map(x=>'<p>'+esc(x.name)+(x.golden?' ★':'')+'　('+x.row+','+x.col+') '+arrow[x.dir]+'　'+esc(x.items.map(q=>q.name).join('、'))+'</p>').join(''))}
+ if(k==='history')return pop('逐轮复盘','<p>显示你的开战层数、战后层数和生命。</p>'+v.history.map(h=>'<div class="record"><b>R'+h.r+'　漏怪 '+(h.leaks?.[0]??'—')+'</b><div class="split">'+h.values.slice(0,1).map(([a,b,hp],i)=>'<p>'+(i?'AI '+i:'你')+'　'+a+' → '+(b??'—')+' / ♡ '+(hp??'—')+'</p>').join('')+'</div>'+'<details><summary>战斗增层与贡献</summary>'+h.combat.slice(0,1).map(([dmg,heal,deaths,boss,coins,layers],i)=>'<p>'+(i?'AI '+i:'你')+'　实增 '+layers+' 层　伤害 '+dmg.toLocaleString()+'　首领 '+boss.toLocaleString()+'　治疗 '+heal.toLocaleString()+'　阵亡 '+deaths+'　金币 '+coins+'</p>').join('')+'</details>'+(h.aid?.to===0?'收到信仰搅拌机支援':'')+'</div>').join(''))
  if(k==='enemies')return pop('即将交战 · R'+v.round,'<p>防御与法抗显示基础值。点击敌人切换路线。</p>'+v.enemies.map((x,j)=>btn('route:'+j,esc(x.name)+' ×'+x.count+'　'+(x.approximate?'近似路径':x.fixed?'驻守':x.fly?'空中':'地面')+'　防御 '+(x.def??'—')+'　法抗 '+(x.res??'—')+'<p>'+esc(x.path.map(a=>'('+a.join(',')+')').join(' → '))+'</p>','option')).join(''))
  if(k==='route'||k==='allroutes'){const wasMap=!!modal.querySelector('.scene');route=k==='allroutes'||route===i?-1:i;modal.close();if(wasMap)return click('routes');render();return}
  if(k==='info'){
  const x=v.terrain.cells.find(t=>t.r===i&&t.c===Number(z))
  return pop(esc(x.device?.name||tileNames[x.kind]||x.kind),'<p>坐标 ('+x.r+','+x.c+')　'+(x.pass?'地面可通行':'地面无法通行')+'　不可部署</p><p>'+clean(x.device?.desc)+'</p>')
  }
- if(k==='squad')return pop('小队与盟约',side())
+ if(k==='bonds')return pop('我的盟约',side())
  if(k==='full'){
  if(document.fullscreenElement){await document.exitFullscreen();return}
  try{await document.documentElement.requestFullscreen();await screen.orientation?.lock?.('landscape')}catch{toast('浏览器限制自动旋转，请横放设备并打开屏幕旋转')}
@@ -215,31 +212,39 @@ window.refitBattle=drawPaths
 function drawPaths(){
  const doc=$('#native')?.contentDocument
  if(!doc||!v?.terrain)return
- doc.getElementById('labPaths')?.remove()
- const b=$('[data-k=paths]');if(b)b.textContent=overlay?'隐藏路线':'显示路线'
- const terrain=v.terrain
- for(const x of terrain.cells){
-   const el=doc.querySelector('[data-row="'+x.br+'"][data-col="'+x.bc+'"]')
-   if(el){
-     const dev=x.device?.role,base={fence_bound:'fence',duel_grassland:'duelGrass',speedup:'road',forbidden:'forbid'}[x.kind]||x.kind
-     el.dataset.structure=dev||x.kind
-     el.dataset.art=dev==='crate'||dev==='mound'?'crateTop':dev==='platform'?'platformTop':x.deploy==='ranged'?'wall':base
-     el.dataset.deploy=x.deploy||'none'
-     el.title=(x.device?.name||tileNames[x.kind]||x.kind)+' · '+(x.deploy==='melee'?'地面':x.deploy==='ranged'?'高台':'不可部署')+' · '+(x.pass?'可通行':'不通行')
-   }
+ const b=$('[data-k=paths]');if(b){b.textContent=overlay?'隐藏路线':'显示路线';b.setAttribute('aria-pressed',String(overlay))}
+ const board=doc.querySelector('.ff-board--prep:not(.ff-board--pen)')
+ const clear=()=>doc.getElementById('labPaths')?.remove()
+ if(!board||v.phase!=='prep'){clear();return}
+ const {cells,field}=v.terrain
+ const byCell=new Map(cells.map(x=>[x.br+','+x.bc,x]))
+ const tiles=[...board.querySelectorAll('.ff-tile[data-drop=board]')]
+ let r0=Infinity,r1=-Infinity,c0=Infinity,c1=-Infinity
+ for(const tile of tiles){
+   const r=+tile.dataset.row,c=+tile.dataset.col,x=byCell.get(r+','+c)
+   if(!x)continue
+   r0=Math.min(r0,r);r1=Math.max(r1,r);c0=Math.min(c0,c);c1=Math.max(c1,c)
+   const role=x.device?.role,deploy=x.deploy||'none'
+   const art=role==='crate'||role==='mound'?'crateTop':role==='platform'?'platformTop':
+     x.kind==='start'||x.kind==='end'||x.kind==='infection'?x.kind:deploy==='ranged'?'wall':
+     x.kind==='forbidden'?'forbid':x.kind==='fence_bound'?'fence':x.kind==='speedup'?'road':
+     x.kind==='wall'?'rock':x.kind==='duel_grassland'?'duelGrass':x.kind
+   tile.dataset.structure=role||x.kind
+   tile.dataset.art=art
+   tile.dataset.deploy=deploy
+   tile.dataset.ground=x.pass?'path':'block'
+   const name=x.device?.name||(deploy==='ranged'?'高台':tileNames[x.kind]||x.kind)
+   tile.title=name+' · '+(deploy==='melee'?'地面':deploy==='ranged'?'高台':'不可部署')+' · '+(x.pass?'可通行':'不通行')+' ('+r+','+c+')'
  }
- if(!overlay||v.phase!=='prep'||doc.querySelector('.ff-board--pen,.modal-mask,.detail-panel,.gm.is-deploy-partial,.modal,.gm__drawer'))return
- const a=doc.querySelector('[data-drop="board"][data-row="9"][data-col="2"]'),z=doc.querySelector('[data-drop="board"][data-row="12"][data-col="10"]')
- if(!a||!z)return
- const first=a.getBoundingClientRect(),last=z.getBoundingClientRect()
- const dx=(last.x-first.x)/8,dy=(first.y-last.y)/3
- if(Math.abs(dx)<1||dy<1)return
- const {rect,field}=v.terrain
- const right=field==='bossR'
- const x=first.x+first.width/2-2*Math.abs(dx),y=first.y+first.height/2-3*dy
- const el=doc.createElement('div')
- el.id='labPaths';el.style.cssText='pointer-events:none;position:fixed;z-index:2;opacity:.66;left:'+x+'px;top:'+(y-dy/2)+'px;overflow:hidden;width:'+(11*Math.abs(dx))+'px;height:'+(4*dy)+'px;transform:translateX('+(-Math.abs(dx)/2)+'px)'
- el.innerHTML='<svg width="100%" height="100%" viewBox="0 0 1100 400" preserveAspectRatio="none">'+lanes().map((l,j)=>arrows({...l,path:l.path.map(([r,c])=>[field==='normal'?r:r+7,right?20-c:c])},j,{r1:12,c0:0},true)).join('')+'</svg>'
- doc.body.append(el)
+ if(!overlay||!tiles.length||!Number.isFinite(r1)||doc.querySelector('.modal-mask,.gm.is-deploy-partial,.gm__drawer,.spov,.ff-board--pen')){clear();return}
+ const w=c1-c0+1,h=r1-r0+1
+ const pivot=cells[0]
+ const point=([r,c])=>[pivot.br+r-pivot.r,pivot.bc+(field==='bossR'?pivot.c-c:c-pivot.c)]
+ const markup='<svg width="100%" height="100%" viewBox="0 0 '+w*100+' '+h*100+'" preserveAspectRatio="none">'+lanes().filter(l=>l.path.length).map((l,j)=>arrows({...l,path:l.path.map(point)},j,{r1,c0},true)).join('')+'</svg>'
+ let layer=doc.getElementById('labPaths')
+ if(layer?.parentElement!==board){clear();layer=doc.createElement('div');layer.id='labPaths';layer.setAttribute('aria-hidden','true');board.append(layer)}
+ layer.style.width='calc(var(--tile) * '+w+')'
+ layer.style.height='calc(var(--tile) * '+h+')'
+ if(layer._content!==markup){layer._content=markup;layer.innerHTML=markup}
 }
 window.addEventListener('resize',()=>setTimeout(drawPaths,150))

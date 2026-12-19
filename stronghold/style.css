@@ -71,3 +71,17 @@ dialog{color:#f4f6f7;width:min(540px,94vw);max-height:84vh;overflow:auto;box-sha
 .nativewrap iframe{height:calc(100% - clamp(28px,3.8dvh,40px))}
 @media(max-width:720px){#aux{padding:0 2px}#aux .row{gap:0}#aux button{padding:3px 4px}}
 
+
+.end-link{display:flex;align-items:center;padding:0 12px;font-size:14px;color:#94e6d5;text-decoration:none;white-space:nowrap}.end-link:hover{color:white;background:#1b3530}
+@media(max-width:720px){.end-link{font-size:12px;padding:0 5px}}
+.lab-option{display:flex;align-items:center;gap:8px;cursor:pointer;color:#9aeed8;font-size:14px;font-weight:600;margin:8px 0}
+.lab-option input{margin:0;flex:0 0 17px;width:17px;height:17px;accent-color:#69dcba}
+p.sample-info{font-size:13px;line-height:1.55;max-width:65ch;color:#b6c3c0;margin:3px 0 8px}
+.intro>.row{flex-wrap:nowrap}
+.intro .row button{white-space:nowrap}
+#aux [data-upload]{color:#80d8bf;font-size:12px}
+#aux [data-k=paths][aria-pressed=true]{background:#1e3732;color:#86f3cf}
+#aux .row{flex-wrap:nowrap}
+@media(max-width:1020px){#aux .row{gap:0}#aux button{font-size:11px}#aux .row span{display:none}.intro{flex-wrap:wrap}}
+@media(max-width:740px){#aux button{padding:1px 3px}#aux [data-upload]{font-size:10px}}
+.scene .cell .operator{z-index:4}.scene .cell:has(.operator){z-index:3}

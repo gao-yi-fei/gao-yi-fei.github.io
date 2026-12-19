@@ -25,13 +25,42 @@ window.fetch=async (url,opt)=>{
  }
  return fallback(url,opt)
 }
+// Prioritise the visible cards. Ignore image results for a card that changed during the request.
+const mirror=u=>u.startsWith(path)?u.replace(path,'https://cdn.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main/'):u.startsWith(artBase)?u.replace(artBase,'https://cdn.jsdelivr.net/gh/ArknightsAssets/ArknightsAssets2@cn/assets/dyn/'):''
+const preparePicture=im=>{
+ const src=im.src
+ if(im.dataset.request===src)return
+ im.dataset.request=src
+ im.style.visibility=''
+ delete im.dataset.loaded
+ if(im.complete&&im.naturalWidth)im.dataset.loaded='1'
+ if(!im.closest('.scard,.ff-piece'))return
+ im.loading='eager';im.fetchPriority='high'
+ const alt=mirror(src)
+ if(alt)setTimeout(()=>{
+  if(!im.isConnected||im.src!==src||im.naturalWidth)return
+  const probe=new Image()
+  probe.onload=()=>{if(im.isConnected&&im.src===src&&!im.naturalWidth)im.src=alt}
+  probe.src=alt
+ },1000)
+}
+document.addEventListener('load',e=>{if(e.target.tagName==='IMG'){e.target.dataset.loaded='1';e.target.style.visibility=''}},true)
 document.addEventListener('error',e=>{
  const im=e.target
  if(im.tagName!=='IMG')return
- if(im.src.startsWith(path)&&!im.dataset.retried){
-   im.dataset.retried='1';im.src=im.src.replace(path,'https://cdn.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main/');return
- }
+ const alt=mirror(im.src)
+ if(alt){im.src=alt;return}
+ delete im.dataset.loaded
  im.style.visibility='hidden'
- const op=im.closest('.ff-piece')
- if(op)op.classList.add('showFallback')
 },true)
+new MutationObserver(list=>{
+ for(const e of list){
+  if(e.type==='attributes'&&e.target.tagName==='IMG')preparePicture(e.target)
+  for(const node of e.addedNodes)if(node.nodeType===1){
+   if(node.tagName==='IMG')preparePicture(node)
+   else if(node.id!=='labPaths')node.querySelectorAll('img').forEach(preparePicture)
+  }
+ }
+}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']})
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./pictures.js',{scope:'./'}).catch(()=>{})

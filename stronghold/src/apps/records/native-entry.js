@@ -17,7 +17,7 @@ updateSettings({muted:true,bgm:0,sfx:0,voice:0,themeMotion:false,quality:'low',o
 const root=document.getElementById('app')
 let cur
 net.request=async(t,fields={})=>{
- if(t==='g.watch'||t==='g.peek'||t==='g.leave'){parent.openTool(t==='g.leave'?'archive':'squad');return {}}
+ if(t==='g.leave'){parent.openTool('archive');return {}}
  if(!/^g\.(buy|sell|move|equip|unequip|art|freeze|refresh|levelUp|ready|command|commandChoice|choice|destroy|reward)$/.test(t))return {}
  const a={...fields,t:t.slice(2)}
  if(t==='g.ready'){if(!fields.ready)return {};a.t='fight'}
@@ -54,7 +54,9 @@ try{
    parent.render=renderCurrent
    addEventListener('pagehide',()=>{if(parent.render===renderCurrent)parent.render=oldRender},{once:true})
  }
- const observer=new MutationObserver(()=>{clearTimeout(window.refit);window.refit=setTimeout(()=>parent.refitBattle(),30)})
+ const observer=new MutationObserver(records=>{
+   if(records.every(r=>r.target.id==='labPaths'||[...r.addedNodes,...r.removedNodes].every(n=>n.id==='labPaths')))return
+   clearTimeout(window.refit);window.refit=setTimeout(()=>parent.refitBattle(),30)})
  observer.observe(root,{childList:true,subtree:true})
  const n=parent.getGame()
  if(n){push(n);render(h('div',{class:'app-root'},h(GameScreen,{}),h(ToastHost,{}),h(UiHosts,{})),root);parent.nativeReady()}

@@ -20,7 +20,7 @@ export function rulesForOpen(open){
  if(open.kitProfile!==undefined&&open.kitProfile!==kitProfile)throw Error('回放配装版本未知，已保留存档')
  return {oldKit:open.kitProfile===undefined,legacy:open.supportPolicy!=='targeted',oldItems:open.itemRules===undefined}
 }
-function game(seed,{legacy=false,oldItems=legacy,oldKit=oldItems}={}){
+function game(seed,{legacy=false,oldItems=legacy,oldKit=oldItems,planning,light=false}={}){
  const seats=bands.map((_,seat)=>({seat,playerId:'p_'+seat,name:seat?'AI '+seat:'玩家',isBot:false,connected:true,diy:structuredClone(legacy?legacyRoster:playerSupportPreset)}))
  const h=makeMatch({seed,seats,oldItems})
  const m=h.m
@@ -64,8 +64,8 @@ function game(seed,{legacy=false,oldItems=legacy,oldKit=oldItems}={}){
     pos:c?placeClass(p,c):null,bonds:(c?.bonds||[]).map(bond),items:(q.items||[]).map(t=>({uid:t.uid,name:item(t.id)}))}
  }
  const snap=()=>ps.map((p,i)=>({seat:p.seat,playerId:p.playerId,role:i?'ai':'player',bandId:p.bandId,band:p.gd.band(p.bandId).name,line:lines[i].name,lp:p.lp,max:p.gd.startLp(p.bandId),alive:p.alive,level:p.shop.level,money:p.funds,layers:p.activatedLayers(),
- bonds:Object.entries(p.bonds).map(([id,b])=>({name:bond(id),active:b.active,count:b.count,layers:b.layers,tier:b.tier})).filter(b=>b.count||b.layers),
- board:p.privateView().board.map(q=>unit(q,p))}))
+ bonds:light&&i?[]:Object.entries(p.bonds).map(([id,b])=>({name:bond(id),active:b.active,count:b.count,layers:b.layers,tier:b.tier})).filter(b=>b.count||b.layers),
+ board:light&&i?[]:p.privateView().board.map(q=>unit(q,p))}))
  const settle=m.settle,prep=m.endPrep,finish=m._finishFinal
  m.endPrep=function(...args){const res=prep.apply(this,args);row.start=snap();return res}
  m.settle=function(...args){
@@ -222,8 +222,22 @@ function game(seed,{legacy=false,oldItems=legacy,oldKit=oldItems}={}){
      if(c?.kind!=='chess'||traits[c.id])continue
      traits[c.id]=(me.gd.chess(c.id)?.garrisonIds??[]).map(id=>me.gd.garrison(id)?.desc).filter(Boolean).join('　')
    }
-   return {public:m.publicView(),private:v,itemRules:oldItems?'legacy':itemRules,traits,layers:me.activatedLayers()}
+   const pub=m.publicView()
+   if(light){
+    const {bossMate,...own}=v
+    const minimal={...pub,players:pub.players.map(p=>p.playerId===v.playerId?p:((({bonds,boardOps,effects,...rest})=>rest)(p)))}
+    return {public:minimal,private:own,itemRules:oldItems?'legacy':itemRules,traits,layers:me.activatedLayers()}
+   }
+   return {public:pub,private:v,itemRules:oldItems?'legacy':itemRules,traits,layers:me.activatedLayers()}
  }
+ // Only isolated endgame workers opt in. No reference is sent to a client or recorded in a game.
+ if(typeof planning==='function')planning(()=>{
+   assert(phase==='prep'&&me.alive&&m.phase==='PREP'&&row?.r===m.round)
+   const oldRow=row,n=rounds.length,b=bosses.length,first=playerFirst
+   return {m,h,me,ps,row,resetPhase(){
+     phase='prep';row=oldRow;rounds.length=n;bosses.length=b;playerFirst=first
+   }}
+ })
  return {view,act,rounds,bosses,native,config:()=>({mode:m.modeId,difficulty:'ABYSS',slots,loadout:me.loadout,diy:me.diy,version,release,kitProfile:oldKit?'original':kitProfile,cultivationDefaults,itemRules:oldItems?'legacy':itemRules,supportPolicy:legacy?'legacy':'targeted',supports:ps.map((p,i)=>({seat:p.seat,line:lines[i].name,picks:slots[i].map(slot=>({slot,...p.diy[slot],name:p.gd.chess(slot).name}))}))})}
 }
 export {game}
