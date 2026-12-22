@@ -4,12 +4,12 @@
 - Pages: 1402
 - Users: 376
 - Rated pages: 1389
-- Voters captured: 8426
+- Voters captured: 8427
 - History authors captured: 1389
-- Discussion threads linked: 1110
+- Discussion threads linked: 1112
 - Comment previews captured: 3736
-- Forum threads captured: 1487
-- Page discussion threads linked: 1110
+- Forum threads captured: 1489
+- Page discussion threads linked: 1112
 - Forum posts captured: 5505
 - Shards: 32
 
