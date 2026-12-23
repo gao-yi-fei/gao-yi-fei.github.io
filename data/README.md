@@ -4,7 +4,7 @@
 - Pages: 1402
 - Users: 376
 - Rated pages: 1389
-- Voters captured: 8427
+- Voters captured: 8428
 - History authors captured: 1389
 - Discussion threads linked: 1110
 - Comment previews captured: 3736
