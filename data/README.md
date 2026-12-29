@@ -6,10 +6,10 @@
 - Rated pages: 1392
 - Voters captured: 8437
 - History authors captured: 1391
-- Discussion threads linked: 1112
+- Discussion threads linked: 1113
 - Comment previews captured: 3739
-- Forum threads captured: 1489
-- Page discussion threads linked: 1112
+- Forum threads captured: 1490
+- Page discussion threads linked: 1113
 - Forum posts captured: 5508
 - Shards: 32
 
