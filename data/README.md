@@ -1,15 +1,15 @@
 # SCPper-lite data
 
-- Generated: 2026-12-29T20:03:51+00:00
+- Generated: 2026-12-30T06:33:03+00:00
 - Pages: 1406
 - Users: 376
-- Rated pages: 1368
-- Voters captured: 8396
+- Rated pages: 1394
+- Voters captured: 8439
 - History authors captured: 1393
-- Discussion threads linked: 1118
+- Discussion threads linked: 1113
 - Comment previews captured: 3740
-- Forum threads captured: 1495
-- Page discussion threads linked: 1118
+- Forum threads captured: 1490
+- Page discussion threads linked: 1113
 - Forum posts captured: 5509
 - Shards: 32
 
